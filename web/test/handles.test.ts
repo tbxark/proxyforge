@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest';
+import type { NodeKind } from '../src/core/index.ts';
+import { canConnect, defaultData, handleIds, handleTone } from '../src/core/index.ts';
+
+const KINDS: NodeKind[] = ['proxy', 'server', 'direct', 'warp', 'relay', 'deployHub', 'exitHub', 'split', 'frame', 'subscription'];
+const node = (type: NodeKind) => ({ type, data: defaultData(type) });
+
+describe('connection points', () => {
+  const wires = KINDS.flatMap(from => handleIds(from, 'out').flatMap(out => KINDS.flatMap(to => handleIds(to, 'in').flatMap(into => (canConnect(node(from), out, node(to), into) ? [{ from, out, to, into }] : [])))));
+
+  it('only joins points of the same colour', () => {
+    expect(wires.length).toBeGreaterThan(8);
+    for (const w of wires) {
+      expect(handleTone(w.from, 'out', w.out), `${w.from}.${w.out} -> ${w.to}.${w.into}`).toBe(handleTone(w.to, 'in', w.into));
+    }
+  });
+
+  it('gives every input a way in, and every output somewhere to go', () => {
+    for (const to of KINDS) for (const into of handleIds(to, 'in')) expect(wires.some(w => w.to === to && w.into === into), `${to}.${into} cannot be reached`).toBe(true);
+    for (const from of KINDS) for (const out of handleIds(from, 'out')) expect(wires.some(w => w.from === from && w.out === out), `${from}.${out} goes nowhere`).toBe(true);
+  });
+
+  it('keeps one job per colour', () => {
+    const jobs = (tone: string) => [...new Set(wires.filter(w => handleTone(w.from, 'out', w.out) === tone).map(w => `${w.from}.${w.out.startsWith('exit:') ? 'exit' : w.out}`))].sort();
+    // rose: a group points at servers; sky: deploy (from a proxy or a deploy set); amber: use an exit (from a proxy or an exit set)
+    expect(jobs('rose')).toEqual(['relay.members']);
+    expect(jobs('sky')).toEqual(['deployHub.out', 'proxy.deploy']);
+    expect(jobs('amber')).toEqual(['exitHub.out', 'proxy.egress']);
+    // violet: a server's nodes on their way to clients, whether straight from the server or narrowed by a split
+    expect(jobs('violet')).toEqual(['server.nodes', 'split.exit']);
+  });
+
+  it('gives a frame no connection points: it only tidies the canvas', () => {
+    expect(handleIds('frame', 'in')).toEqual([]);
+    expect(handleIds('frame', 'out')).toEqual([]);
+    expect(canConnect(node('frame'), 'egress', node('relay'), 'in')).toBe(false);
+    expect(canConnect(node('proxy'), 'deploy', node('frame'), 'in')).toBe(false);
+  });
+
+  it('has a deploy set (blue only) and an exit set (amber only), and never mixes the two jobs', () => {
+    expect(canConnect(node('proxy'), 'deploy', node('deployHub'), 'in')).toBe(true);
+    expect(canConnect(node('proxy'), 'egress', node('deployHub'), 'in')).toBe(false); // amber into blue
+    expect(canConnect(node('proxy'), 'egress', node('exitHub'), 'in')).toBe(true);
+    expect(canConnect(node('proxy'), 'deploy', node('exitHub'), 'in')).toBe(false); // blue into amber
+    expect(canConnect(node('deployHub'), 'out', node('server'), 'in')).toBe(true);
+    expect(canConnect(node('deployHub'), 'out', node('relay'), 'in')).toBe(false);
+    expect(canConnect(node('deployHub'), 'out', node('exitHub'), 'in')).toBe(false);
+    for (const exit of ['relay', 'warp', 'direct'] as const) expect(canConnect(node('exitHub'), 'out', node(exit), 'in')).toBe(true);
+    expect(canConnect(node('exitHub'), 'out', node('server'), 'in')).toBe(false);
+    expect(canConnect(node('exitHub'), 'out', node('exitHub'), 'in')).toBe(false); // sets do not chain
+    expect(canConnect(node('deployHub'), 'out', node('deployHub'), 'in')).toBe(false);
+    expect(canConnect(node('proxy'), 'egress', node('direct'), 'in')).toBe(true);
+    expect(canConnect(node('proxy'), 'deploy', node('direct'), 'in')).toBe(false);
+  });
+
+  it('gives a server only one output: its nodes, for clients', () => {
+    expect(handleIds('server', 'out')).toEqual(['nodes']);
+    const targets = new Set(wires.filter(w => w.from === 'server' && w.out === 'nodes').map(w => w.to));
+    expect(targets).toEqual(new Set(['subscription', 'split']));
+  });
+
+  it('runs the exit group -> server wire left to right (the group points at its servers)', () => {
+    expect(canConnect(node('relay'), 'members', node('server'), 'member')).toBe(true);
+    expect(canConnect(node('server'), 'nodes', node('relay'), 'member')).toBe(false);
+  });
+});

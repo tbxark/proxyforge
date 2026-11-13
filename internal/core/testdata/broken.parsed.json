@@ -1,0 +1,601 @@
+{
+  "version": 2,
+  "nodes": [
+    {
+      "id": "server-1",
+      "type": "server",
+      "position": { "x": 1460, "y": 0 },
+      "data": {
+        "enabled": true,
+        "name": "A",
+        "weight": 0,
+        "ip": "1.1.1.1",
+        "domain": "",
+        "ssh": "a b",
+        "hostRule": "{port}",
+        "skipVerify": true,
+        "singboxContainer": "",
+        "singboxPath": "",
+        "certPath": "",
+        "keyPath": "",
+        "generate": true,
+        "dir": "",
+        "autoWrite": false
+      }
+    },
+    {
+      "id": "server-2",
+      "type": "server",
+      "position": { "x": 1460, "y": 596 },
+      "data": {
+        "enabled": true,
+        "name": "a",
+        "weight": 0,
+        "ip": "1.1.1.2",
+        "domain": "",
+        "ssh": "a",
+        "hostRule": "{port}",
+        "skipVerify": true,
+        "singboxContainer": "-x",
+        "singboxPath": "rel/path",
+        "certPath": "",
+        "keyPath": "",
+        "generate": true,
+        "dir": "",
+        "autoWrite": false
+      }
+    },
+    {
+      "id": "server-3",
+      "type": "server",
+      "position": { "x": 1460, "y": 1192 },
+      "data": {
+        "enabled": true,
+        "name": "",
+        "weight": 0,
+        "ip": "",
+        "domain": "",
+        "ssh": "",
+        "hostRule": "{port}",
+        "skipVerify": true,
+        "singboxContainer": "",
+        "singboxPath": "",
+        "certPath": "",
+        "keyPath": "",
+        "generate": true,
+        "dir": "",
+        "autoWrite": false
+      }
+    },
+    {
+      "id": "server-4",
+      "type": "server",
+      "position": { "x": 1460, "y": 1788 },
+      "data": {
+        "enabled": true,
+        "name": "BAD",
+        "weight": 0,
+        "ip": "",
+        "domain": "*.bad_domain.com",
+        "ssh": "",
+        "hostRule": "{port}.x",
+        "skipVerify": true,
+        "singboxContainer": "",
+        "singboxPath": "",
+        "certPath": "",
+        "keyPath": "",
+        "generate": true,
+        "dir": "bad\ndir",
+        "autoWrite": false
+      }
+    },
+    {
+      "id": "server-5",
+      "type": "server",
+      "position": { "x": 1460, "y": 2384 },
+      "data": {
+        "enabled": true,
+        "name": "BAD2",
+        "weight": 0,
+        "ip": "1.1.1.3",
+        "domain": "bad_domain.com",
+        "ssh": "bad2",
+        "hostRule": "",
+        "skipVerify": true,
+        "singboxContainer": "",
+        "singboxPath": "",
+        "certPath": "",
+        "keyPath": "",
+        "generate": true,
+        "dir": "",
+        "autoWrite": false
+      }
+    },
+    {
+      "id": "server-6",
+      "type": "server",
+      "position": { "x": 1460, "y": 2980 },
+      "data": {
+        "enabled": true,
+        "name": "WILD",
+        "weight": 0,
+        "ip": "",
+        "domain": "*.w.example.com",
+        "ssh": "wild",
+        "hostRule": "!!",
+        "skipVerify": true,
+        "singboxContainer": "",
+        "singboxPath": "",
+        "certPath": "",
+        "keyPath": "",
+        "generate": true,
+        "dir": "",
+        "autoWrite": false
+      }
+    },
+    {
+      "id": "proxy-7",
+      "type": "proxy",
+      "position": { "x": 0, "y": 0 },
+      "data": {
+        "protocol": "trojan",
+        "username": "",
+        "password": "",
+        "ports": "",
+        "publish": true
+      }
+    },
+    {
+      "id": "proxy-8",
+      "type": "proxy",
+      "position": { "x": 340, "y": 0 },
+      "data": {
+        "protocol": "trojan",
+        "username": "",
+        "password": "x",
+        "ports": "70000, abc, 1-9999999",
+        "publish": true
+      }
+    },
+    {
+      "id": "proxy-9",
+      "type": "proxy",
+      "position": { "x": 0, "y": 436 },
+      "data": {
+        "protocol": "trojan",
+        "username": "",
+        "password": "x",
+        "ports": "443, 443",
+        "publish": true
+      }
+    },
+    {
+      "id": "proxy-10",
+      "type": "proxy",
+      "position": { "x": 340, "y": 436 },
+      "data": {
+        "protocol": "snell",
+        "username": "",
+        "password": "short",
+        "ports": "8300",
+        "publish": true
+      }
+    },
+    {
+      "id": "proxy-11",
+      "type": "proxy",
+      "position": { "x": 0, "y": 872 },
+      "data": {
+        "protocol": "anytls",
+        "username": "",
+        "password": "x",
+        "ports": "8300",
+        "publish": true
+      }
+    },
+    {
+      "id": "proxy-12",
+      "type": "proxy",
+      "position": { "x": 340, "y": 872 },
+      "data": {
+        "protocol": "hysteria2",
+        "username": "",
+        "password": "x",
+        "ports": "8300",
+        "publish": true
+      }
+    },
+    {
+      "id": "proxy-13",
+      "type": "proxy",
+      "position": { "x": 0, "y": 1308 },
+      "data": {
+        "protocol": "trojan",
+        "username": "",
+        "password": "x",
+        "ports": "9000",
+        "publish": true
+      }
+    },
+    {
+      "id": "proxy-14",
+      "type": "proxy",
+      "position": { "x": 340, "y": 1308 },
+      "data": {
+        "protocol": "trojan",
+        "username": "",
+        "password": "x",
+        "ports": "9100",
+        "publish": true
+      }
+    },
+    {
+      "id": "proxy-15",
+      "type": "proxy",
+      "position": { "x": 0, "y": 1744 },
+      "data": {
+        "protocol": "socks",
+        "username": "",
+        "password": "pw",
+        "ports": "1080",
+        "publish": true
+      }
+    },
+    {
+      "id": "warp-16",
+      "type": "warp",
+      "position": { "x": 1080, "y": 0 },
+      "data": {
+        "host": "",
+        "port": 0
+      }
+    },
+    {
+      "id": "warp-17",
+      "type": "warp",
+      "position": { "x": 1080, "y": 226 },
+      "data": {
+        "host": "127.0.0.1",
+        "port": 2080
+      }
+    },
+    {
+      "id": "direct-18",
+      "type": "direct",
+      "position": { "x": 1080, "y": 452 },
+      "data": {}
+    },
+    {
+      "id": "relay-19",
+      "type": "relay",
+      "position": { "x": 1080, "y": 658 },
+      "data": {
+        "name": "direct-out",
+        "protocols": ["trojan", "hysteria2", "anytls", "snell"],
+        "mode": "urltest"
+      }
+    },
+    {
+      "id": "relay-20",
+      "type": "relay",
+      "position": { "x": 1080, "y": 1024 },
+      "data": {
+        "name": "bad name!",
+        "protocols": ["trojan", "hysteria2", "anytls", "snell"],
+        "mode": "urltest"
+      }
+    },
+    {
+      "id": "relay-21",
+      "type": "relay",
+      "position": { "x": 1080, "y": 1390 },
+      "data": {
+        "name": "ok-out",
+        "protocols": ["trojan", "hysteria2", "anytls", "snell"],
+        "mode": "urltest"
+      }
+    },
+    {
+      "id": "relay-22",
+      "type": "relay",
+      "position": { "x": 1080, "y": 1756 },
+      "data": {
+        "name": "ok2-out",
+        "protocols": ["trojan", "hysteria2", "anytls", "snell"],
+        "mode": "urltest"
+      }
+    },
+    {
+      "id": "deployHub-23",
+      "type": "deployHub",
+      "position": { "x": 760, "y": 0 },
+      "data": {
+        "name": ""
+      }
+    },
+    {
+      "id": "deployHub-24",
+      "type": "deployHub",
+      "position": { "x": 760, "y": 236 },
+      "data": {
+        "name": ""
+      }
+    },
+    {
+      "id": "deployHub-25",
+      "type": "deployHub",
+      "position": { "x": 760, "y": 472 },
+      "data": {
+        "name": ""
+      }
+    },
+    {
+      "id": "exitHub-26",
+      "type": "exitHub",
+      "position": { "x": 760, "y": 708 },
+      "data": {
+        "name": ""
+      }
+    },
+    {
+      "id": "exitHub-27",
+      "type": "exitHub",
+      "position": { "x": 760, "y": 944 },
+      "data": {
+        "name": ""
+      }
+    },
+    {
+      "id": "split-28",
+      "type": "split",
+      "position": { "x": 1840, "y": 0 },
+      "data": {
+        "name": ""
+      }
+    },
+    {
+      "id": "split-29",
+      "type": "split",
+      "position": { "x": 1840, "y": 296 },
+      "data": {
+        "name": ""
+      }
+    },
+    {
+      "id": "subscription-30",
+      "type": "subscription",
+      "position": { "x": 2160, "y": 0 },
+      "data": {
+        "group": "bad group!",
+        "formats": null,
+        "protocols": null,
+        "extra": [],
+        "dir": "",
+        "autoWrite": false
+      }
+    },
+    {
+      "id": "subscription-31",
+      "type": "subscription",
+      "position": { "x": 2160, "y": 556 },
+      "data": {
+        "group": "bad group!",
+        "formats": ["singbox", "clash", "surge"],
+        "protocols": ["trojan", "hysteria2", "anytls", "snell"],
+        "extra": [
+          {
+            "name": "dup",
+            "singbox": {
+              "type": "direct"
+            }
+          },
+          {
+            "name": "dup",
+            "singbox": {
+              "type": "direct"
+            }
+          }
+        ],
+        "dir": "",
+        "autoWrite": false
+      }
+    },
+    {
+      "id": "subscription-32",
+      "type": "subscription",
+      "position": { "x": 2160, "y": 1112 },
+      "data": {
+        "group": "empty",
+        "formats": ["singbox", "clash", "surge"],
+        "protocols": ["trojan", "hysteria2", "anytls", "snell"],
+        "extra": [],
+        "dir": "",
+        "autoWrite": false
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "proxy-7:deploy->server-1:in",
+      "source": "proxy-7",
+      "sourceHandle": "deploy",
+      "target": "server-1",
+      "targetHandle": "in"
+    },
+    {
+      "id": "proxy-8:deploy->server-1:in",
+      "source": "proxy-8",
+      "sourceHandle": "deploy",
+      "target": "server-1",
+      "targetHandle": "in"
+    },
+    {
+      "id": "proxy-9:deploy->server-1:in",
+      "source": "proxy-9",
+      "sourceHandle": "deploy",
+      "target": "server-1",
+      "targetHandle": "in"
+    },
+    {
+      "id": "proxy-10:deploy->server-1:in",
+      "source": "proxy-10",
+      "sourceHandle": "deploy",
+      "target": "server-1",
+      "targetHandle": "in"
+    },
+    {
+      "id": "proxy-11:deploy->server-1:in",
+      "source": "proxy-11",
+      "sourceHandle": "deploy",
+      "target": "server-1",
+      "targetHandle": "in"
+    },
+    {
+      "id": "proxy-12:deploy->server-1:in",
+      "source": "proxy-12",
+      "sourceHandle": "deploy",
+      "target": "server-1",
+      "targetHandle": "in"
+    },
+    {
+      "id": "proxy-15:deploy->server-1:in",
+      "source": "proxy-15",
+      "sourceHandle": "deploy",
+      "target": "server-1",
+      "targetHandle": "in"
+    },
+    {
+      "id": "proxy-13:deploy->server-1:in",
+      "source": "proxy-13",
+      "sourceHandle": "deploy",
+      "target": "server-1",
+      "targetHandle": "in"
+    },
+    {
+      "id": "proxy-13:deploy->server-2:in",
+      "source": "proxy-13",
+      "sourceHandle": "deploy",
+      "target": "server-2",
+      "targetHandle": "in"
+    },
+    {
+      "id": "proxy-13:deploy->server-4:in",
+      "source": "proxy-13",
+      "sourceHandle": "deploy",
+      "target": "server-4",
+      "targetHandle": "in"
+    },
+    {
+      "id": "proxy-13:deploy->server-5:in",
+      "source": "proxy-13",
+      "sourceHandle": "deploy",
+      "target": "server-5",
+      "targetHandle": "in"
+    },
+    {
+      "id": "proxy-13:deploy->server-6:in",
+      "source": "proxy-13",
+      "sourceHandle": "deploy",
+      "target": "server-6",
+      "targetHandle": "in"
+    },
+    {
+      "id": "proxy-13:egress->warp-16:in",
+      "source": "proxy-13",
+      "sourceHandle": "egress",
+      "target": "warp-16",
+      "targetHandle": "in"
+    },
+    {
+      "id": "proxy-13:egress->relay-21:in",
+      "source": "proxy-13",
+      "sourceHandle": "egress",
+      "target": "relay-21",
+      "targetHandle": "in"
+    },
+    {
+      "id": "proxy-12:egress->exitHub-26:in",
+      "source": "proxy-12",
+      "sourceHandle": "egress",
+      "target": "exitHub-26",
+      "targetHandle": "in"
+    },
+    {
+      "id": "exitHub-26:out->warp-17:in",
+      "source": "exitHub-26",
+      "sourceHandle": "out",
+      "target": "warp-17",
+      "targetHandle": "in"
+    },
+    {
+      "id": "exitHub-26:out->relay-22:in",
+      "source": "exitHub-26",
+      "sourceHandle": "out",
+      "target": "relay-22",
+      "targetHandle": "in"
+    },
+    {
+      "id": "deployHub-23:out->server-1:in",
+      "source": "deployHub-23",
+      "sourceHandle": "out",
+      "target": "server-1",
+      "targetHandle": "in"
+    },
+    {
+      "id": "proxy-11:deploy->deployHub-23:in",
+      "source": "proxy-11",
+      "sourceHandle": "deploy",
+      "target": "deployHub-23",
+      "targetHandle": "in"
+    },
+    {
+      "id": "proxy-10:deploy->deployHub-25:in",
+      "source": "proxy-10",
+      "sourceHandle": "deploy",
+      "target": "deployHub-25",
+      "targetHandle": "in"
+    },
+    {
+      "id": "relay-19:members->server-1:member",
+      "source": "relay-19",
+      "sourceHandle": "members",
+      "target": "server-1",
+      "targetHandle": "member"
+    },
+    {
+      "id": "relay-22:members->server-2:member",
+      "source": "relay-22",
+      "sourceHandle": "members",
+      "target": "server-2",
+      "targetHandle": "member"
+    },
+    {
+      "id": "server-1:nodes->subscription-30:in",
+      "source": "server-1",
+      "sourceHandle": "nodes",
+      "target": "subscription-30",
+      "targetHandle": "in"
+    },
+    {
+      "id": "server-1:nodes->subscription-31:in",
+      "source": "server-1",
+      "sourceHandle": "nodes",
+      "target": "subscription-31",
+      "targetHandle": "in"
+    },
+    {
+      "id": "server-1:nodes->split-28:in",
+      "source": "server-1",
+      "sourceHandle": "nodes",
+      "target": "split-28",
+      "targetHandle": "in"
+    },
+    {
+      "id": "server-4:nodes->subscription-32:in",
+      "source": "server-4",
+      "sourceHandle": "nodes",
+      "target": "subscription-32",
+      "targetHandle": "in"
+    }
+  ]
+}

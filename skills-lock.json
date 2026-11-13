@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "skills": {
+    "surge": {
+      "source": "../../../../../Applications/Surge.app/Contents/Resources/Skills",
+      "sourceType": "local",
+      "computedHash": "1f7a07ef7ed4dcff5d97848a4171b9d878402a630a31064646d412b1466a7c40"
+    }
+  }
+}

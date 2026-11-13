@@ -1,0 +1,14 @@
+#!/bin/sh
+F="$FAKE_UFW_DIR/rules"; touch "$F"
+case "$1" in
+  status)
+    if [ -f "$FAKE_UFW_DIR/inactive" ]; then echo "Status: inactive"; exit 0; fi
+    echo "Status: active"; echo; echo "To                         Action      From"; echo "--                         ------      ----"
+    while IFS='|' read -r rule comment; do
+      [ -z "$rule" ] && continue
+      if [ -n "$comment" ]; then printf '%-26s ALLOW       Anywhere                   # %s\n' "$rule" "$comment"; else printf '%-26s ALLOW       Anywhere\n' "$rule"; fi
+      printf '%-26s ALLOW       Anywhere (v6)\n' "$rule (v6)"
+    done < "$F" ;;
+  allow) echo "$2|$4" >> "$F"; echo "Rule added" ;;
+  delete) grep -v "^$3|" "$F" > "$F.new" || true; mv "$F.new" "$F"; echo "Rule deleted" ;;
+esac

@@ -1,0 +1,578 @@
+package core
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+// Issue is a problem found in the graph; NodeID points at the canvas node it belongs to, so the UI can highlight it.
+type Issue struct {
+	Level   string `json:"level"` // "error" or "warning"
+	NodeID  string `json:"nodeId,omitempty"`
+	Message string `json:"message"`
+}
+
+// Egress is where a proxy's traffic leaves: "direct", or through a "warp" or "relay" node.
+type Egress struct {
+	Kind string
+	Node *Node
+}
+
+// Key is `direct`, `warp:<node id>` or `relay:<node id>`; the outputs of a split node are `exit:` + this.
+func (e Egress) Key() string {
+	if e.Kind == "direct" {
+		return "direct"
+	}
+	return e.Kind + ":" + e.Node.ID
+}
+
+type Listener struct {
+	Tag       string
+	Listen    string
+	Port      int
+	Transport string
+}
+
+// Endpoint is one port of a proxy on a server: what clients dial and which sing-box inbound serves it.
+type Endpoint struct {
+	Port int
+	// Host is the name clients dial; SNI the TLS server name (empty for protocols without TLS).
+	Host     string
+	SNI      string
+	Listener Listener
+}
+
+type DeployedProxy struct {
+	Node      *Node
+	Data      *ProxyData
+	Server    *ResolvedServer
+	Egress    Egress
+	Endpoints []*Endpoint
+}
+
+type ServerSettings struct {
+	Container, ConfigPath, CertPath, KeyPath string
+}
+
+type ResolvedServer struct {
+	Node *Node
+	Data *ServerData
+	// ID is file-system friendly, e.g. "us".
+	ID       string
+	Settings ServerSettings
+	// WildcardBase is `sg.example.com` for `*.sg.example.com`; HasWildcard says whether there is one.
+	WildcardBase string
+	HasWildcard  bool
+	Proxies      []*DeployedProxy
+	// Generates is true when the server's sing-box config is rendered (and can be deployed).
+	Generates bool
+}
+
+// NodeServers lists the servers wired to a node (an exit group's members, or what a split divides).
+type NodeServers struct {
+	Node    *Node
+	Servers []*ResolvedServer
+}
+
+// SubscriptionSource is one server feeding a subscription. Exits is nil when the server contributes all its nodes,
+// otherwise only the nodes using one of those exits (a server reached through a split).
+type SubscriptionSource struct {
+	Server *ResolvedServer
+	Exits  map[string]bool
+}
+
+type Resolved struct {
+	Servers             []*ResolvedServer
+	Issues              []Issue
+	RelayServers        []NodeServers
+	SubscriptionSources map[string][]SubscriptionSource
+	GroupServers        []NodeServers
+}
+
+var (
+	hostnameRe  = regexp.MustCompile(`(?i)^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$`)
+	sshHostRe   = regexp.MustCompile(`^[A-Za-z0-9_][\w.@:-]*$`)
+	containerRe = regexp.MustCompile(`^[A-Za-z0-9][\w.-]*$`)
+	hostLabelRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
+	groupNameRe = regexp.MustCompile(`^[\w.-]+$`)
+	placeholder = regexp.MustCompile(`\{(\w+)\}`)
+)
+
+var titles = map[string]string{"trojan": "Trojan", "hysteria2": "Hysteria2", "anytls": "AnyTLS", "snell": "Snell", "mixed": "Mixed", "socks": "SOCKS5"}
+
+func title(protocol string) string {
+	if t, ok := titles[protocol]; ok {
+		return t
+	}
+	return protocol
+}
+
+// TransportsOf lists what a protocol listens on.
+func TransportsOf(protocol string) []string {
+	switch protocol {
+	case "hysteria2":
+		return []string{"udp"}
+	case "snell", "mixed", "socks":
+		return []string{"tcp", "udp"}
+	}
+	return []string{"tcp"}
+}
+
+// Label names the exit a proxy's traffic leaves through: the relay's name, `WARP`, or "" for direct.
+func (e Egress) Label() string {
+	switch e.Kind {
+	case "relay":
+		return e.Node.Relay().Name
+	case "warp":
+		return "WARP"
+	}
+	return ""
+}
+
+// NodeName is the name of a client node: `服务器-出口-协议-端口`, e.g. `SG-Trojan-8400`, or `SG-ucloud-out-Trojan-8400`
+// when the traffic leaves through a relay (the exit is left out when it is direct). It is the same everywhere (sing-box,
+// Clash, Surge) and unique by construction: a server cannot run the same protocol twice on one port.
+func NodeName(serverName, exit, protocol string, port int) string {
+	if exit != "" {
+		serverName += "-" + exit
+	}
+	return fmt.Sprintf("%s-%s-%d", serverName, title(protocol), port)
+}
+
+// HostName turns the rule `{port}` on `sg.example.com` into `8400.sg.example.com`.
+func HostName(rule, base, protocol string, port int) string {
+	label := Slug(placeholder.ReplaceAllStringFunc(rule, func(whole string) string {
+		switch placeholder.FindStringSubmatch(whole)[1] {
+		case "port":
+			return fmt.Sprint(port)
+		case "protocol":
+			return protocol
+		}
+		return whole
+	}))
+	return label + "." + base
+}
+
+// IsLocal reports whether the protocol is a local entry (SOCKS5, or SOCKS5 + HTTP): it listens on 127.0.0.1 for programs
+// on the server itself, so it needs no firewall port and has no client node.
+func IsLocal(protocol string) bool { return protocol == "mixed" || protocol == "socks" }
+
+func isTLS(protocol string) bool {
+	return protocol == "trojan" || protocol == "hysteria2" || protocol == "anytls"
+}
+
+// Resolve turns the drawn graph into a plain per-server model: who runs what, on which ports, behind which exit.
+func Resolve(g *Graph) *Resolved {
+	r := &Resolved{SubscriptionSources: map[string][]SubscriptionSource{}}
+	report := func(level, nodeID, format string, args ...any) {
+		r.Issues = append(r.Issues, Issue{Level: level, NodeID: nodeID, Message: fmt.Sprintf(format, args...)})
+	}
+	fail := func(nodeID, format string, args ...any) { report("error", nodeID, format, args...) }
+	warn := func(nodeID, format string, args ...any) { report("warning", nodeID, format, args...) }
+
+	byID := map[string]*Node{}
+	for _, n := range g.Nodes {
+		byID[n.ID] = n
+	}
+	edgesFrom := func(id, handle string) []Edge {
+		var out []Edge
+		for _, e := range g.Edges {
+			if e.Source == id && e.SourceHandle == handle {
+				out = append(out, e)
+			}
+		}
+		return out
+	}
+	edgesTo := func(id, handle string) []Edge {
+		var out []Edge
+		for _, e := range g.Edges {
+			if e.Target == id && e.TargetHandle == handle {
+				out = append(out, e)
+			}
+		}
+		return out
+	}
+	of := func(kind Kind) []*Node {
+		var out []*Node
+		for _, n := range g.Nodes {
+			if n.Type == kind {
+				out = append(out, n)
+			}
+		}
+		return out
+	}
+
+	// ---- servers
+	serverByNode := map[string]*ResolvedServer{}
+	seenServers := map[string]bool{}
+	for _, node := range of(KindServer) {
+		data := node.Server()
+		// A paused server is left out entirely (its settings are kept in the graph): no validation, no ports, no output.
+		if !data.Enabled {
+			continue
+		}
+		orDefault := func(value, fallback string) string {
+			if value != "" {
+				return value
+			}
+			return fallback
+		}
+		settings := ServerSettings{
+			Container:  orDefault(data.SingboxContainer, DefaultContainer),
+			ConfigPath: orDefault(data.SingboxPath, DefaultConfig),
+			CertPath:   orDefault(data.CertPath, DefaultCert),
+			KeyPath:    orDefault(data.KeyPath, DefaultKey),
+		}
+		wildcard, hasWildcard := "", false
+		if strings.HasPrefix(data.Domain, "*.") {
+			wildcard, hasWildcard = strings.ToLower(data.Domain[2:]), true
+		}
+		id := Slug(data.Name)
+		if id == "" {
+			fail(node.ID, "Server needs a name")
+		} else if seenServers[id] {
+			fail(node.ID, "Another server is also named %q", data.Name)
+		}
+		seenServers[id] = true
+		if data.IP == "" && data.Domain == "" {
+			fail(node.ID, "Set an IP or a domain")
+		}
+		if hasWildcard && !hostnameRe.MatchString(wildcard) {
+			fail(node.ID, "%q is not a valid wildcard domain (expected *.example.com)", data.Domain)
+		}
+		if !hasWildcard && data.Domain != "" && !hostnameRe.MatchString(data.Domain) {
+			fail(node.ID, "%q is not a valid domain", data.Domain)
+		}
+		if data.SSH != "" && !sshHostRe.MatchString(data.SSH) {
+			fail(node.ID, "%q is not a valid ssh host alias", data.SSH)
+		}
+		if !containerRe.MatchString(settings.Container) {
+			fail(node.ID, "Invalid container name %q", settings.Container)
+		}
+		for _, p := range []struct{ key, value string }{{"singboxPath", settings.ConfigPath}, {"certPath", settings.CertPath}, {"keyPath", settings.KeyPath}} {
+			if !strings.HasPrefix(p.value, "/") || strings.ContainsAny(p.value, "\x00\r\n") {
+				fail(node.ID, "%s must be an absolute path", p.key)
+			}
+		}
+		if strings.ContainsAny(data.Dir, "\x00\r\n") {
+			fail(node.ID, "The output directory contains invalid characters")
+		}
+		server := &ResolvedServer{Node: node, Data: data, ID: id, Settings: settings, WildcardBase: wildcard, HasWildcard: hasWildcard, Generates: data.Generate}
+		r.Servers = append(r.Servers, server)
+		serverByNode[node.ID] = server
+	}
+
+	// ---- proxies
+	for _, node := range of(KindProxy) {
+		data := node.Proxy()
+		label := title(data.Protocol) + " node"
+		ports := ParsePorts(data.Ports)
+		var firstBad *int
+		unique := map[int]bool{}
+		for i, p := range ports {
+			if !IsPort(p) && firstBad == nil {
+				firstBad = &ports[i]
+			}
+			unique[p] = true
+		}
+		switch {
+		case len(ports) == 0:
+			fail(node.ID, "%s: set at least one port", label)
+		case firstBad != nil:
+			fail(node.ID, "%s: invalid port \"%s\" in \"%s\"", label, portText(*firstBad), data.Ports)
+		case len(unique) != len(ports):
+			fail(node.ID, "%s: duplicate ports in \"%s\"", label, data.Ports)
+		}
+		if IsLocal(data.Protocol) {
+			// Authentication is optional, but a half-set login would silently not be applied.
+			if (data.Username == "") != (data.Password == "") {
+				fail(node.ID, "%s: set both username and password, or neither", label)
+			}
+		} else if data.Password == "" {
+			what := "password"
+			if data.Protocol == "snell" {
+				what = "PSK"
+			}
+			fail(node.ID, "%s: %s is required", label, what)
+		}
+		// Snell v6 requires a PSK of 12 to 255 bytes.
+		if data.Protocol == "snell" && data.Password != "" && (len(data.Password) < 12 || len(data.Password) > 255) {
+			fail(node.ID, "%s: the PSK must be 12 to 255 bytes", label)
+		}
+
+		// A wire may go straight to its target or through a deploy set / exit set, which passes it on (see HubData).
+		through := func(handle string, hub Kind) []Edge {
+			var out []Edge
+			for _, e := range edgesFrom(node.ID, handle) {
+				if target := byID[e.Target]; target != nil && target.Type == hub {
+					out = append(out, edgesFrom(target.ID, "out")...)
+				} else {
+					out = append(out, e)
+				}
+			}
+			return out
+		}
+		distinct := func(list []Edge) []Edge {
+			var out []Edge
+			seen := map[string]int{}
+			for _, e := range list {
+				if i, ok := seen[e.Target]; ok {
+					out[i] = e
+				} else {
+					seen[e.Target] = len(out)
+					out = append(out, e)
+				}
+			}
+			return out
+		}
+		egressEdges := distinct(through("egress", KindExitHub))
+		if len(egressEdges) > 1 {
+			fail(node.ID, "%s: connect at most one exit", label)
+		}
+		egress := Egress{Kind: "direct"}
+		if len(egressEdges) > 0 {
+			// Wired to a direct-exit node is the same as no exit at all: traffic leaves the server itself.
+			if exit := byID[egressEdges[0].Target]; exit != nil && (exit.Type == KindWarp || exit.Type == KindRelay) {
+				egress = Egress{Kind: string(exit.Type), Node: exit}
+			}
+		}
+
+		deployEdges := distinct(through("deploy", KindDeployHub))
+		if len(deployEdges) == 0 {
+			warn(node.ID, "%s is not deployed to any server", label)
+		}
+		for _, edge := range deployEdges {
+			server := serverByNode[edge.Target]
+			if server == nil {
+				continue
+			}
+			deployed := &DeployedProxy{Node: node, Data: data, Server: server, Egress: egress}
+			// Hosts and listeners are filled in below, once every proxy of the server is known.
+			for _, p := range ports {
+				if IsPort(p) {
+					deployed.Endpoints = append(deployed.Endpoints, &Endpoint{Port: p})
+				}
+			}
+			server.Proxies = append(server.Proxies, deployed)
+		}
+	}
+
+	// ---- host names, listeners, port conflicts
+	for _, server := range r.Servers {
+		claims := map[string]string{}
+		claim := func(transport string, port int, owner, nodeID string) {
+			key := fmt.Sprintf("%s:%d", transport, port)
+			if existing, ok := claims[key]; ok {
+				name := server.Data.Name
+				if name == "" {
+					name = "server"
+				}
+				fail(nodeID, "%s: %s port %d is used by both %s and %s", name, strings.ToUpper(transport), port, existing, owner)
+			} else {
+				claims[key] = owner
+			}
+		}
+		rule := server.Data.HostRule
+		if rule == "" {
+			rule = "{port}"
+		}
+		if server.HasWildcard && !hostLabelRe.MatchString(strings.Split(HostName(rule, server.WildcardBase, "x", 1), ".")[0]) {
+			fail(server.Node.ID, "Host rule %q does not give a valid host name (use e.g. {port} or {protocol}-{port})", rule)
+		}
+		tags := map[string]bool{}
+		for _, proxy := range server.Proxies {
+			owner := fmt.Sprintf("%s (%s)", title(proxy.Data.Protocol), proxy.Data.Ports)
+			stem := Slug(proxy.Data.Protocol + "-" + server.Data.Name)
+			for _, endpoint := range proxy.Endpoints {
+				// Wildcard domains name every port; the certificate is self-signed, so the name only has to resolve.
+				if server.HasWildcard {
+					endpoint.Host = HostName(rule, server.WildcardBase, proxy.Data.Protocol, endpoint.Port)
+				} else if server.Data.Domain != "" {
+					endpoint.Host = server.Data.Domain
+				} else {
+					endpoint.Host = server.Data.IP
+				}
+				if isTLS(proxy.Data.Protocol) {
+					endpoint.SNI = endpoint.Host
+				}
+				for _, transport := range TransportsOf(proxy.Data.Protocol) {
+					claim(transport, endpoint.Port, owner, proxy.Node.ID)
+				}
+				listen := "0.0.0.0"
+				if IsLocal(proxy.Data.Protocol) {
+					listen = "127.0.0.1"
+				}
+				endpoint.Listener = Listener{Tag: fmt.Sprintf("%s-%d", stem, endpoint.Port), Listen: listen, Port: endpoint.Port, Transport: TransportsOf(proxy.Data.Protocol)[0]}
+				if tags[endpoint.Listener.Tag] {
+					fail(proxy.Node.ID, "%s: two inbounds would be tagged %q; give the nodes different names", server.Data.Name, endpoint.Listener.Tag)
+				}
+				tags[endpoint.Listener.Tag] = true
+			}
+		}
+	}
+
+	for _, node := range of(KindDeployHub) {
+		if len(edgesTo(node.ID, "in")) == 0 {
+			warn(node.ID, "Connect proxies to this deploy set")
+		} else if len(edgesFrom(node.ID, "out")) == 0 {
+			warn(node.ID, "The proxies in this deploy set are not connected to a server")
+		}
+	}
+	for _, node := range of(KindExitHub) {
+		if len(edgesTo(node.ID, "in")) == 0 {
+			warn(node.ID, "Connect proxies to this exit set")
+		}
+		// An unconnected output is valid: it means "direct", so there is nothing to warn about.
+		if len(edgesFrom(node.ID, "out")) > 1 {
+			fail(node.ID, "An exit set can use only one exit; connect just one")
+		}
+	}
+
+	// ---- relays and subscriptions
+	for _, node := range of(KindRelay) {
+		// The group points at the servers whose nodes make it up (its `members` output -> a server's `member` input).
+		var members []*ResolvedServer
+		for _, e := range edgesFrom(node.ID, "members") {
+			if server := serverByNode[e.Target]; server != nil {
+				members = append(members, server)
+			}
+		}
+		r.RelayServers = append(r.RelayServers, NodeServers{node, members})
+		data := node.Relay()
+		if strings.TrimSpace(data.Name) == "" || !containerRe.MatchString(data.Name) {
+			fail(node.ID, "Relay name %q must be a simple tag such as ucloud-out", data.Name)
+		}
+		if data.Name == "direct-out" || data.Name == "warp-out" {
+			fail(node.ID, "%q is reserved", data.Name)
+		}
+		if len(edgesTo(node.ID, "in")) == 0 {
+			warn(node.ID, "No node uses this relay as its exit")
+		}
+		if len(members) == 0 {
+			if len(edgesFrom(node.ID, "members")) == 0 {
+				fail(node.ID, "Connect the servers whose nodes make up this group")
+			} else {
+				fail(node.ID, "All member servers of this group are disabled")
+			}
+		}
+	}
+	for _, node := range of(KindDirect) {
+		if len(edgesTo(node.ID, "in")) == 0 {
+			warn(node.ID, "No node uses this exit")
+		}
+	}
+	for _, node := range of(KindWarp) {
+		data := node.Warp()
+		if data.Host == "" || !IsPort(data.Port) {
+			fail(node.ID, "WARP needs a valid host and port")
+		}
+		if len(edgesTo(node.ID, "in")) == 0 {
+			warn(node.ID, "No node uses WARP as its exit")
+		}
+	}
+
+	groupServers := map[string][]*ResolvedServer{}
+	for _, node := range of(KindSplit) {
+		wired := map[*ResolvedServer]bool{}
+		for _, e := range edgesTo(node.ID, "in") {
+			if server := serverByNode[e.Source]; server != nil {
+				wired[server] = true
+			}
+		}
+		var servers []*ResolvedServer
+		for _, s := range r.Servers {
+			if wired[s] {
+				servers = append(servers, s)
+			}
+		}
+		groupServers[node.ID] = servers
+		r.GroupServers = append(r.GroupServers, NodeServers{node, servers})
+		if len(edgesTo(node.ID, "in")) == 0 {
+			warn(node.ID, "Connect the servers whose nodes this group should split")
+		} else if len(wired) == 0 {
+			warn(node.ID, "All servers connected to this group are disabled")
+		}
+		used := false
+		for _, e := range g.Edges {
+			if e.Source == node.ID {
+				used = true
+			}
+		}
+		if !used {
+			warn(node.ID, "Connect one of the exits to a subscription")
+		}
+	}
+
+	groups := map[string]bool{}
+	for _, node := range of(KindSubscription) {
+		data := node.Subscription()
+		if strings.ContainsAny(data.Dir, "\x00\r\n") {
+			fail(node.ID, "The output directory contains invalid characters")
+		}
+		if !groupNameRe.MatchString(data.Group) {
+			fail(node.ID, "Group name %q may only contain letters, digits, \"_\", \"-\" and \".\"", data.Group)
+		}
+		if groups[data.Group] {
+			fail(node.ID, "Another subscription is also named %q", data.Group)
+		}
+		groups[data.Group] = true
+		if len(data.Formats) == 0 {
+			fail(node.ID, "Pick at least one output format")
+		}
+		if len(data.Protocols) == 0 {
+			fail(node.ID, "Pick at least one protocol")
+		}
+		// A server wired directly contributes everything; through a split, only what uses the wired exit. Both can be mixed.
+		type contribution struct {
+			all  bool
+			keys map[string]bool
+		}
+		exitsOf := map[*ResolvedServer]*contribution{}
+		for _, e := range edgesTo(node.ID, "in") {
+			source := byID[e.Source]
+			if source == nil {
+				continue
+			}
+			if source.Type == KindServer {
+				if server := serverByNode[source.ID]; server != nil {
+					exitsOf[server] = &contribution{all: true}
+				}
+			} else if source.Type == KindSplit && strings.HasPrefix(e.SourceHandle, ExitPrefix) {
+				key := strings.TrimPrefix(e.SourceHandle, ExitPrefix)
+				for _, server := range groupServers[source.ID] {
+					current := exitsOf[server]
+					if current != nil && current.all {
+						continue // already contributes everything
+					}
+					if current == nil {
+						current = &contribution{keys: map[string]bool{}}
+						exitsOf[server] = current
+					}
+					current.keys[key] = true
+				}
+			}
+		}
+		// Keep canvas order so the output is stable regardless of the order the wires were drawn in.
+		sources := []SubscriptionSource{}
+		for _, server := range r.Servers {
+			if c := exitsOf[server]; c != nil {
+				source := SubscriptionSource{Server: server}
+				if !c.all {
+					source.Exits = c.keys
+				}
+				sources = append(sources, source)
+			}
+		}
+		r.SubscriptionSources[node.ID] = sources
+		wired := len(edgesTo(node.ID, "in"))
+		if len(exitsOf) == 0 && len(data.Extra) == 0 {
+			if wired == 0 {
+				warn(node.ID, "Connect the servers (or a group) whose nodes this subscription should contain")
+			} else {
+				warn(node.ID, "All servers connected to this subscription are disabled")
+			}
+		}
+	}
+	return r
+}

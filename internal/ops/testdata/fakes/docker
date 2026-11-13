@@ -1,0 +1,28 @@
+#!/bin/sh
+D="$FAKE_DOCKER_DIR"
+case "$1" in
+  inspect)
+    name="$4"
+    [ -f "$D/$name.exists" ] || { echo "Error: No such object: $name" >&2; exit 1; }
+    case "$3" in
+      *State.Status*) cat "$D/$name.status" ;;
+      *State.StartedAt*) cat "$D/$name.started" ;;
+      *.Image*) echo sha256:fakeimage ;;
+    esac ;;
+  restart)
+    name="$2"
+    echo x >> "$D/$name.restarts"
+    # the container "crashes" when its live config contains BREAK
+    if grep -q BREAK "$(cat "$D/$name.config")"; then echo exited > "$D/$name.status"; else echo running > "$D/$name.status"; fi ;;
+  run)
+    file="$8"
+    if grep -q INVALID "$file"; then echo "FATAL decode config: invalid" >&2; exit 1; fi ;;
+  exec)
+    name="$2"
+    [ -f "$D/$name.exists" ] || { echo "Error: No such container: $name" >&2; exit 1; }
+    shift 2
+    case "$*" in
+      "sing-box version") echo "sing-box version 1.12.0" ;;
+    esac ;;
+  logs) echo "fake log line" ;;
+esac

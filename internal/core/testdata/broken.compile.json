@@ -1,0 +1,285 @@
+{
+  "issues": [
+    {
+      "level": "error",
+      "nodeId": "server-1",
+      "message": "\"a b\" is not a valid ssh host alias"
+    },
+    {
+      "level": "error",
+      "nodeId": "server-2",
+      "message": "Another server is also named \"a\""
+    },
+    {
+      "level": "error",
+      "nodeId": "server-2",
+      "message": "Invalid container name \"-x\""
+    },
+    {
+      "level": "error",
+      "nodeId": "server-2",
+      "message": "singboxPath must be an absolute path"
+    },
+    {
+      "level": "error",
+      "nodeId": "server-3",
+      "message": "Server needs a name"
+    },
+    {
+      "level": "error",
+      "nodeId": "server-3",
+      "message": "Set an IP or a domain"
+    },
+    {
+      "level": "error",
+      "nodeId": "server-4",
+      "message": "\"*.bad_domain.com\" is not a valid wildcard domain (expected *.example.com)"
+    },
+    {
+      "level": "error",
+      "nodeId": "server-4",
+      "message": "The output directory contains invalid characters"
+    },
+    {
+      "level": "error",
+      "nodeId": "server-5",
+      "message": "\"bad_domain.com\" is not a valid domain"
+    },
+    {
+      "level": "error",
+      "nodeId": "proxy-7",
+      "message": "Trojan node: set at least one port"
+    },
+    {
+      "level": "error",
+      "nodeId": "proxy-7",
+      "message": "Trojan node: password is required"
+    },
+    {
+      "level": "error",
+      "nodeId": "proxy-8",
+      "message": "Trojan node: invalid port \"70000\" in \"70000, abc, 1-9999999\""
+    },
+    {
+      "level": "error",
+      "nodeId": "proxy-9",
+      "message": "Trojan node: duplicate ports in \"443, 443\""
+    },
+    {
+      "level": "error",
+      "nodeId": "proxy-10",
+      "message": "Snell node: the PSK must be 12 to 255 bytes"
+    },
+    {
+      "level": "error",
+      "nodeId": "proxy-12",
+      "message": "Hysteria2 node: connect at most one exit"
+    },
+    {
+      "level": "error",
+      "nodeId": "proxy-13",
+      "message": "Trojan node: connect at most one exit"
+    },
+    {
+      "level": "warning",
+      "nodeId": "proxy-14",
+      "message": "Trojan node is not deployed to any server"
+    },
+    {
+      "level": "error",
+      "nodeId": "proxy-15",
+      "message": "SOCKS5 node: set both username and password, or neither"
+    },
+    {
+      "level": "error",
+      "nodeId": "proxy-9",
+      "message": "A: TCP port 443 is used by both Trojan (443, 443) and Trojan (443, 443)"
+    },
+    {
+      "level": "error",
+      "nodeId": "proxy-9",
+      "message": "A: two inbounds would be tagged \"trojan-a-443\"; give the nodes different names"
+    },
+    {
+      "level": "error",
+      "nodeId": "proxy-11",
+      "message": "A: TCP port 8300 is used by both Snell (8300) and AnyTLS (8300)"
+    },
+    {
+      "level": "error",
+      "nodeId": "proxy-12",
+      "message": "A: UDP port 8300 is used by both Snell (8300) and Hysteria2 (8300)"
+    },
+    {
+      "level": "error",
+      "nodeId": "server-6",
+      "message": "Host rule \"!!\" does not give a valid host name (use e.g. {port} or {protocol}-{port})"
+    },
+    {
+      "level": "warning",
+      "nodeId": "deployHub-24",
+      "message": "Connect proxies to this deploy set"
+    },
+    {
+      "level": "warning",
+      "nodeId": "deployHub-25",
+      "message": "The proxies in this deploy set are not connected to a server"
+    },
+    {
+      "level": "error",
+      "nodeId": "exitHub-26",
+      "message": "An exit set can use only one exit; connect just one"
+    },
+    {
+      "level": "warning",
+      "nodeId": "exitHub-27",
+      "message": "Connect proxies to this exit set"
+    },
+    {
+      "level": "error",
+      "nodeId": "relay-19",
+      "message": "\"direct-out\" is reserved"
+    },
+    {
+      "level": "warning",
+      "nodeId": "relay-19",
+      "message": "No node uses this relay as its exit"
+    },
+    {
+      "level": "error",
+      "nodeId": "relay-20",
+      "message": "Relay name \"bad name!\" must be a simple tag such as ucloud-out"
+    },
+    {
+      "level": "warning",
+      "nodeId": "relay-20",
+      "message": "No node uses this relay as its exit"
+    },
+    {
+      "level": "error",
+      "nodeId": "relay-20",
+      "message": "Connect the servers whose nodes make up this group"
+    },
+    {
+      "level": "error",
+      "nodeId": "relay-21",
+      "message": "Connect the servers whose nodes make up this group"
+    },
+    {
+      "level": "warning",
+      "nodeId": "direct-18",
+      "message": "No node uses this exit"
+    },
+    {
+      "level": "error",
+      "nodeId": "warp-16",
+      "message": "WARP needs a valid host and port"
+    },
+    {
+      "level": "warning",
+      "nodeId": "split-28",
+      "message": "Connect one of the exits to a subscription"
+    },
+    {
+      "level": "warning",
+      "nodeId": "split-29",
+      "message": "Connect the servers whose nodes this group should split"
+    },
+    {
+      "level": "warning",
+      "nodeId": "split-29",
+      "message": "Connect one of the exits to a subscription"
+    },
+    {
+      "level": "error",
+      "nodeId": "subscription-30",
+      "message": "Group name \"bad group!\" may only contain letters, digits, \"_\", \"-\" and \".\""
+    },
+    {
+      "level": "error",
+      "nodeId": "subscription-30",
+      "message": "Pick at least one output format"
+    },
+    {
+      "level": "error",
+      "nodeId": "subscription-30",
+      "message": "Pick at least one protocol"
+    },
+    {
+      "level": "error",
+      "nodeId": "subscription-31",
+      "message": "Group name \"bad group!\" may only contain letters, digits, \"_\", \"-\" and \".\""
+    },
+    {
+      "level": "error",
+      "nodeId": "subscription-31",
+      "message": "Another subscription is also named \"bad group!\""
+    },
+    {
+      "level": "warning",
+      "nodeId": "subscription-30",
+      "message": "A has no nodes of the selected protocols to publish"
+    },
+    {
+      "level": "warning",
+      "nodeId": "subscription-30",
+      "message": "No node matches what is connected to this subscription (check the exit the group output stands for)"
+    }
+  ],
+  "files": [],
+  "nodes": [],
+  "deployments": [],
+  "publicPorts": [],
+  "relays": [
+    {
+      "nodeId": "relay-19",
+      "members": [
+        {
+          "server": "A",
+          "nodes": 6
+        }
+      ]
+    },
+    {
+      "nodeId": "relay-20",
+      "members": []
+    },
+    {
+      "nodeId": "relay-21",
+      "members": []
+    },
+    {
+      "nodeId": "relay-22",
+      "members": [
+        {
+          "server": "a",
+          "nodes": 1
+        }
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "nodeId": "split-28",
+      "exits": [
+        {
+          "key": "direct",
+          "nodes": 4
+        },
+        {
+          "key": "warp:warp-17",
+          "nodes": 1
+        },
+        {
+          "key": "warp:warp-16",
+          "nodes": 1
+        }
+      ]
+    },
+    {
+      "nodeId": "split-29",
+      "exits": []
+    }
+  ],
+  "writes": []
+}

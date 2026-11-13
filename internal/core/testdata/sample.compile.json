@@ -1,0 +1,196 @@
+{
+  "issues": [],
+  "files": [
+    {
+      "path": "server/hk/sing-box/config.json",
+      "content": "{\n  \"inbounds\": [\n    {\n      \"type\": \"trojan\",\n      \"tag\": \"trojan-hk-8400\",\n      \"listen\": \"0.0.0.0\",\n      \"listen_port\": 8400,\n      \"tcp_fast_open\": true,\n      \"tcp_multi_path\": true,\n      \"multiplex\": {\n        \"enabled\": true\n      },\n      \"users\": [\n        {\n          \"name\": \"user\",\n          \"password\": \"change-me\"\n        }\n      ],\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"hk.example.com\",\n        \"key_path\": \"/etc/sing-box/key.pem\",\n        \"certificate_path\": \"/etc/sing-box/cert.pem\"\n      }\n    },\n    {\n      \"type\": \"trojan\",\n      \"tag\": \"trojan-hk-9400\",\n      \"listen\": \"0.0.0.0\",\n      \"listen_port\": 9400,\n      \"tcp_fast_open\": true,\n      \"tcp_multi_path\": true,\n      \"multiplex\": {\n        \"enabled\": true\n      },\n      \"users\": [\n        {\n          \"name\": \"user\",\n          \"password\": \"change-me\"\n        }\n      ],\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"hk.example.com\",\n        \"key_path\": \"/etc/sing-box/key.pem\",\n        \"certificate_path\": \"/etc/sing-box/cert.pem\"\n      }\n    },\n    {\n      \"type\": \"anytls\",\n      \"tag\": \"anytls-hk-8500\",\n      \"listen\": \"0.0.0.0\",\n      \"listen_port\": 8500,\n      \"tcp_fast_open\": true,\n      \"tcp_multi_path\": true,\n      \"users\": [\n        {\n          \"name\": \"user\",\n          \"password\": \"change-me\"\n        }\n      ],\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"hk.example.com\",\n        \"key_path\": \"/etc/sing-box/key.pem\",\n        \"certificate_path\": \"/etc/sing-box/cert.pem\"\n      }\n    },\n    {\n      \"type\": \"hysteria2\",\n      \"tag\": \"hysteria2-hk-8600\",\n      \"listen\": \"0.0.0.0\",\n      \"listen_port\": 8600,\n      \"up_mbps\": 100,\n      \"down_mbps\": 100,\n      \"users\": [\n        {\n          \"password\": \"change-me-too\"\n        }\n      ],\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"hk.example.com\",\n        \"key_path\": \"/etc/sing-box/key.pem\",\n        \"certificate_path\": \"/etc/sing-box/cert.pem\"\n      }\n    }\n  ],\n  \"outbounds\": [\n    {\n      \"type\": \"direct\",\n      \"tag\": \"direct-out\"\n    }\n  ],\n  \"route\": {\n    \"rules\": [\n      {\n        \"inbound\": [\n          \"trojan-hk-8400\",\n          \"trojan-hk-9400\",\n          \"anytls-hk-8500\",\n          \"hysteria2-hk-8600\"\n        ],\n        \"outbound\": \"direct-out\"\n      }\n    ]\n  }\n}\n"
+    },
+    {
+      "path": "server/sg/sing-box/config.json",
+      "content": "{\n  \"inbounds\": [\n    {\n      \"type\": \"trojan\",\n      \"tag\": \"trojan-sg-8400\",\n      \"listen\": \"0.0.0.0\",\n      \"listen_port\": 8400,\n      \"tcp_fast_open\": true,\n      \"tcp_multi_path\": true,\n      \"multiplex\": {\n        \"enabled\": true\n      },\n      \"users\": [\n        {\n          \"name\": \"user\",\n          \"password\": \"change-me\"\n        }\n      ],\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"8400.sg.example.com\",\n        \"key_path\": \"/etc/sing-box/key.pem\",\n        \"certificate_path\": \"/etc/sing-box/cert.pem\"\n      }\n    },\n    {\n      \"type\": \"trojan\",\n      \"tag\": \"trojan-sg-9400\",\n      \"listen\": \"0.0.0.0\",\n      \"listen_port\": 9400,\n      \"tcp_fast_open\": true,\n      \"tcp_multi_path\": true,\n      \"multiplex\": {\n        \"enabled\": true\n      },\n      \"users\": [\n        {\n          \"name\": \"user\",\n          \"password\": \"change-me\"\n        }\n      ],\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"9400.sg.example.com\",\n        \"key_path\": \"/etc/sing-box/key.pem\",\n        \"certificate_path\": \"/etc/sing-box/cert.pem\"\n      }\n    },\n    {\n      \"type\": \"anytls\",\n      \"tag\": \"anytls-sg-8500\",\n      \"listen\": \"0.0.0.0\",\n      \"listen_port\": 8500,\n      \"tcp_fast_open\": true,\n      \"tcp_multi_path\": true,\n      \"users\": [\n        {\n          \"name\": \"user\",\n          \"password\": \"change-me\"\n        }\n      ],\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"8500.sg.example.com\",\n        \"key_path\": \"/etc/sing-box/key.pem\",\n        \"certificate_path\": \"/etc/sing-box/cert.pem\"\n      }\n    },\n    {\n      \"type\": \"hysteria2\",\n      \"tag\": \"hysteria2-sg-8600\",\n      \"listen\": \"0.0.0.0\",\n      \"listen_port\": 8600,\n      \"up_mbps\": 100,\n      \"down_mbps\": 100,\n      \"users\": [\n        {\n          \"password\": \"change-me-too\"\n        }\n      ],\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"8600.sg.example.com\",\n        \"key_path\": \"/etc/sing-box/key.pem\",\n        \"certificate_path\": \"/etc/sing-box/cert.pem\"\n      }\n    }\n  ],\n  \"outbounds\": [\n    {\n      \"type\": \"direct\",\n      \"tag\": \"direct-out\"\n    }\n  ],\n  \"route\": {\n    \"rules\": [\n      {\n        \"inbound\": [\n          \"trojan-sg-8400\",\n          \"trojan-sg-9400\",\n          \"anytls-sg-8500\",\n          \"hysteria2-sg-8600\"\n        ],\n        \"outbound\": \"direct-out\"\n      }\n    ]\n  }\n}\n"
+    },
+    {
+      "path": "client/sing-box/main.json",
+      "content": "{\n  \"outbounds\": [\n    {\n      \"tag\": \"HK-AnyTLS-8500\",\n      \"type\": \"anytls\",\n      \"server\": \"hk.example.com\",\n      \"server_port\": 8500,\n      \"password\": \"change-me\",\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"hk.example.com\",\n        \"insecure\": true\n      }\n    },\n    {\n      \"tag\": \"HK-Hysteria2-8600\",\n      \"type\": \"hysteria2\",\n      \"server\": \"hk.example.com\",\n      \"server_port\": 8600,\n      \"password\": \"change-me-too\",\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"hk.example.com\",\n        \"insecure\": true\n      }\n    },\n    {\n      \"tag\": \"HK-Trojan-8400\",\n      \"type\": \"trojan\",\n      \"server\": \"hk.example.com\",\n      \"server_port\": 8400,\n      \"password\": \"change-me\",\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"hk.example.com\",\n        \"insecure\": true\n      },\n      \"tcp_fast_open\": true\n    },\n    {\n      \"tag\": \"HK-Trojan-9400\",\n      \"type\": \"trojan\",\n      \"server\": \"hk.example.com\",\n      \"server_port\": 9400,\n      \"password\": \"change-me\",\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"hk.example.com\",\n        \"insecure\": true\n      },\n      \"tcp_fast_open\": true\n    },\n    {\n      \"tag\": \"SG-AnyTLS-8500\",\n      \"type\": \"anytls\",\n      \"server\": \"8500.sg.example.com\",\n      \"server_port\": 8500,\n      \"password\": \"change-me\",\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"8500.sg.example.com\",\n        \"insecure\": false\n      }\n    },\n    {\n      \"tag\": \"SG-Hysteria2-8600\",\n      \"type\": \"hysteria2\",\n      \"server\": \"8600.sg.example.com\",\n      \"server_port\": 8600,\n      \"password\": \"change-me-too\",\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"8600.sg.example.com\",\n        \"insecure\": false\n      }\n    },\n    {\n      \"tag\": \"SG-Trojan-8400\",\n      \"type\": \"trojan\",\n      \"server\": \"8400.sg.example.com\",\n      \"server_port\": 8400,\n      \"password\": \"change-me\",\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"8400.sg.example.com\",\n        \"insecure\": false\n      },\n      \"tcp_fast_open\": true\n    },\n    {\n      \"tag\": \"SG-Trojan-9400\",\n      \"type\": \"trojan\",\n      \"server\": \"9400.sg.example.com\",\n      \"server_port\": 9400,\n      \"password\": \"change-me\",\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"9400.sg.example.com\",\n        \"insecure\": false\n      },\n      \"tcp_fast_open\": true\n    }\n  ]\n}\n"
+    },
+    {
+      "path": "client/clash/main.yaml",
+      "content": "proxies:\n  - name: \"HK-AnyTLS-8500\"\n    type: \"anytls\"\n    server: \"hk.example.com\"\n    port: 8500\n    password: \"change-me\"\n    sni: \"hk.example.com\"\n    skip-cert-verify: true\n    udp: true\n    tfo: true\n  - name: \"HK-Hysteria2-8600\"\n    type: \"hysteria2\"\n    server: \"hk.example.com\"\n    port: 8600\n    password: \"change-me-too\"\n    sni: \"hk.example.com\"\n    skip-cert-verify: true\n  - name: \"HK-Trojan-8400\"\n    type: \"trojan\"\n    server: \"hk.example.com\"\n    port: 8400\n    password: \"change-me\"\n    sni: \"hk.example.com\"\n    skip-cert-verify: true\n    udp: true\n    tfo: true\n  - name: \"HK-Trojan-9400\"\n    type: \"trojan\"\n    server: \"hk.example.com\"\n    port: 9400\n    password: \"change-me\"\n    sni: \"hk.example.com\"\n    skip-cert-verify: true\n    udp: true\n    tfo: true\n  - name: \"SG-AnyTLS-8500\"\n    type: \"anytls\"\n    server: \"8500.sg.example.com\"\n    port: 8500\n    password: \"change-me\"\n    sni: \"8500.sg.example.com\"\n    skip-cert-verify: false\n    udp: true\n    tfo: true\n  - name: \"SG-Hysteria2-8600\"\n    type: \"hysteria2\"\n    server: \"8600.sg.example.com\"\n    port: 8600\n    password: \"change-me-too\"\n    sni: \"8600.sg.example.com\"\n    skip-cert-verify: false\n  - name: \"SG-Trojan-8400\"\n    type: \"trojan\"\n    server: \"8400.sg.example.com\"\n    port: 8400\n    password: \"change-me\"\n    sni: \"8400.sg.example.com\"\n    skip-cert-verify: false\n    udp: true\n    tfo: true\n  - name: \"SG-Trojan-9400\"\n    type: \"trojan\"\n    server: \"9400.sg.example.com\"\n    port: 9400\n    password: \"change-me\"\n    sni: \"9400.sg.example.com\"\n    skip-cert-verify: false\n    udp: true\n    tfo: true\n"
+    },
+    {
+      "path": "client/surge/main.conf",
+      "content": "[Proxy]\nHK-AnyTLS-8500 = anytls, hk.example.com, 8500, username=user, password=change-me, block-quic=on, ip-version=v4-only, skip-cert-verify=true, tfo=true\nHK-Hysteria2-8600 = hysteria2, hk.example.com, 8600, password=change-me-too, block-quic=on, skip-cert-verify=true\nHK-Trojan-8400 = trojan, hk.example.com, 8400, username=user, password=change-me, block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nHK-Trojan-9400 = trojan, hk.example.com, 9400, username=user, password=change-me, block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nSG-AnyTLS-8500 = anytls, 8500.sg.example.com, 8500, username=user, password=change-me, block-quic=on, ip-version=v4-only, skip-cert-verify=false, tfo=true\nSG-Hysteria2-8600 = hysteria2, 8600.sg.example.com, 8600, password=change-me-too, block-quic=on, skip-cert-verify=false\nSG-Trojan-8400 = trojan, 8400.sg.example.com, 8400, username=user, password=change-me, block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=false, tfo=true\nSG-Trojan-9400 = trojan, 9400.sg.example.com, 9400, username=user, password=change-me, block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=false, tfo=true\n"
+    }
+  ],
+  "nodes": [
+    {
+      "name": "HK-AnyTLS-8500",
+      "serverName": "HK",
+      "weight": 0,
+      "protocol": "anytls",
+      "host": "hk.example.com",
+      "port": 8500,
+      "sni": "hk.example.com",
+      "username": "user",
+      "password": "change-me",
+      "skipVerify": true,
+      "tfo": true
+    },
+    {
+      "name": "HK-Hysteria2-8600",
+      "serverName": "HK",
+      "weight": 0,
+      "protocol": "hysteria2",
+      "host": "hk.example.com",
+      "port": 8600,
+      "sni": "hk.example.com",
+      "username": "",
+      "password": "change-me-too",
+      "skipVerify": true,
+      "tfo": false
+    },
+    {
+      "name": "HK-Trojan-8400",
+      "serverName": "HK",
+      "weight": 0,
+      "protocol": "trojan",
+      "host": "hk.example.com",
+      "port": 8400,
+      "sni": "hk.example.com",
+      "username": "user",
+      "password": "change-me",
+      "skipVerify": true,
+      "tfo": true
+    },
+    {
+      "name": "HK-Trojan-9400",
+      "serverName": "HK",
+      "weight": 0,
+      "protocol": "trojan",
+      "host": "hk.example.com",
+      "port": 9400,
+      "sni": "hk.example.com",
+      "username": "user",
+      "password": "change-me",
+      "skipVerify": true,
+      "tfo": true
+    },
+    {
+      "name": "SG-AnyTLS-8500",
+      "serverName": "SG",
+      "weight": 0,
+      "protocol": "anytls",
+      "host": "8500.sg.example.com",
+      "port": 8500,
+      "sni": "8500.sg.example.com",
+      "username": "user",
+      "password": "change-me",
+      "skipVerify": false,
+      "tfo": true
+    },
+    {
+      "name": "SG-Hysteria2-8600",
+      "serverName": "SG",
+      "weight": 0,
+      "protocol": "hysteria2",
+      "host": "8600.sg.example.com",
+      "port": 8600,
+      "sni": "8600.sg.example.com",
+      "username": "",
+      "password": "change-me-too",
+      "skipVerify": false,
+      "tfo": false
+    },
+    {
+      "name": "SG-Trojan-8400",
+      "serverName": "SG",
+      "weight": 0,
+      "protocol": "trojan",
+      "host": "8400.sg.example.com",
+      "port": 8400,
+      "sni": "8400.sg.example.com",
+      "username": "user",
+      "password": "change-me",
+      "skipVerify": false,
+      "tfo": true
+    },
+    {
+      "name": "SG-Trojan-9400",
+      "serverName": "SG",
+      "weight": 0,
+      "protocol": "trojan",
+      "host": "9400.sg.example.com",
+      "port": 9400,
+      "sni": "9400.sg.example.com",
+      "username": "user",
+      "password": "change-me",
+      "skipVerify": false,
+      "tfo": true
+    }
+  ],
+  "deployments": [
+    {
+      "server": "HK",
+      "ssh": "hk",
+      "targets": [
+        {
+          "label": "sing-box",
+          "remotePath": "/etc/sing-box/config.json",
+          "container": "sing-box",
+          "content": "{\n  \"inbounds\": [\n    {\n      \"type\": \"trojan\",\n      \"tag\": \"trojan-hk-8400\",\n      \"listen\": \"0.0.0.0\",\n      \"listen_port\": 8400,\n      \"tcp_fast_open\": true,\n      \"tcp_multi_path\": true,\n      \"multiplex\": {\n        \"enabled\": true\n      },\n      \"users\": [\n        {\n          \"name\": \"user\",\n          \"password\": \"change-me\"\n        }\n      ],\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"hk.example.com\",\n        \"key_path\": \"/etc/sing-box/key.pem\",\n        \"certificate_path\": \"/etc/sing-box/cert.pem\"\n      }\n    },\n    {\n      \"type\": \"trojan\",\n      \"tag\": \"trojan-hk-9400\",\n      \"listen\": \"0.0.0.0\",\n      \"listen_port\": 9400,\n      \"tcp_fast_open\": true,\n      \"tcp_multi_path\": true,\n      \"multiplex\": {\n        \"enabled\": true\n      },\n      \"users\": [\n        {\n          \"name\": \"user\",\n          \"password\": \"change-me\"\n        }\n      ],\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"hk.example.com\",\n        \"key_path\": \"/etc/sing-box/key.pem\",\n        \"certificate_path\": \"/etc/sing-box/cert.pem\"\n      }\n    },\n    {\n      \"type\": \"anytls\",\n      \"tag\": \"anytls-hk-8500\",\n      \"listen\": \"0.0.0.0\",\n      \"listen_port\": 8500,\n      \"tcp_fast_open\": true,\n      \"tcp_multi_path\": true,\n      \"users\": [\n        {\n          \"name\": \"user\",\n          \"password\": \"change-me\"\n        }\n      ],\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"hk.example.com\",\n        \"key_path\": \"/etc/sing-box/key.pem\",\n        \"certificate_path\": \"/etc/sing-box/cert.pem\"\n      }\n    },\n    {\n      \"type\": \"hysteria2\",\n      \"tag\": \"hysteria2-hk-8600\",\n      \"listen\": \"0.0.0.0\",\n      \"listen_port\": 8600,\n      \"up_mbps\": 100,\n      \"down_mbps\": 100,\n      \"users\": [\n        {\n          \"password\": \"change-me-too\"\n        }\n      ],\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"hk.example.com\",\n        \"key_path\": \"/etc/sing-box/key.pem\",\n        \"certificate_path\": \"/etc/sing-box/cert.pem\"\n      }\n    }\n  ],\n  \"outbounds\": [\n    {\n      \"type\": \"direct\",\n      \"tag\": \"direct-out\"\n    }\n  ],\n  \"route\": {\n    \"rules\": [\n      {\n        \"inbound\": [\n          \"trojan-hk-8400\",\n          \"trojan-hk-9400\",\n          \"anytls-hk-8500\",\n          \"hysteria2-hk-8600\"\n        ],\n        \"outbound\": \"direct-out\"\n      }\n    ]\n  }\n}\n",
+          "check": true,
+          "version": "sing-box version"
+        }
+      ],
+      "ports": [
+        "8400/tcp",
+        "8500/tcp",
+        "8600/udp",
+        "9400/tcp"
+      ]
+    },
+    {
+      "server": "SG",
+      "ssh": "sg",
+      "targets": [
+        {
+          "label": "sing-box",
+          "remotePath": "/etc/sing-box/config.json",
+          "container": "sing-box",
+          "content": "{\n  \"inbounds\": [\n    {\n      \"type\": \"trojan\",\n      \"tag\": \"trojan-sg-8400\",\n      \"listen\": \"0.0.0.0\",\n      \"listen_port\": 8400,\n      \"tcp_fast_open\": true,\n      \"tcp_multi_path\": true,\n      \"multiplex\": {\n        \"enabled\": true\n      },\n      \"users\": [\n        {\n          \"name\": \"user\",\n          \"password\": \"change-me\"\n        }\n      ],\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"8400.sg.example.com\",\n        \"key_path\": \"/etc/sing-box/key.pem\",\n        \"certificate_path\": \"/etc/sing-box/cert.pem\"\n      }\n    },\n    {\n      \"type\": \"trojan\",\n      \"tag\": \"trojan-sg-9400\",\n      \"listen\": \"0.0.0.0\",\n      \"listen_port\": 9400,\n      \"tcp_fast_open\": true,\n      \"tcp_multi_path\": true,\n      \"multiplex\": {\n        \"enabled\": true\n      },\n      \"users\": [\n        {\n          \"name\": \"user\",\n          \"password\": \"change-me\"\n        }\n      ],\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"9400.sg.example.com\",\n        \"key_path\": \"/etc/sing-box/key.pem\",\n        \"certificate_path\": \"/etc/sing-box/cert.pem\"\n      }\n    },\n    {\n      \"type\": \"anytls\",\n      \"tag\": \"anytls-sg-8500\",\n      \"listen\": \"0.0.0.0\",\n      \"listen_port\": 8500,\n      \"tcp_fast_open\": true,\n      \"tcp_multi_path\": true,\n      \"users\": [\n        {\n          \"name\": \"user\",\n          \"password\": \"change-me\"\n        }\n      ],\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"8500.sg.example.com\",\n        \"key_path\": \"/etc/sing-box/key.pem\",\n        \"certificate_path\": \"/etc/sing-box/cert.pem\"\n      }\n    },\n    {\n      \"type\": \"hysteria2\",\n      \"tag\": \"hysteria2-sg-8600\",\n      \"listen\": \"0.0.0.0\",\n      \"listen_port\": 8600,\n      \"up_mbps\": 100,\n      \"down_mbps\": 100,\n      \"users\": [\n        {\n          \"password\": \"change-me-too\"\n        }\n      ],\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"8600.sg.example.com\",\n        \"key_path\": \"/etc/sing-box/key.pem\",\n        \"certificate_path\": \"/etc/sing-box/cert.pem\"\n      }\n    }\n  ],\n  \"outbounds\": [\n    {\n      \"type\": \"direct\",\n      \"tag\": \"direct-out\"\n    }\n  ],\n  \"route\": {\n    \"rules\": [\n      {\n        \"inbound\": [\n          \"trojan-sg-8400\",\n          \"trojan-sg-9400\",\n          \"anytls-sg-8500\",\n          \"hysteria2-sg-8600\"\n        ],\n        \"outbound\": \"direct-out\"\n      }\n    ]\n  }\n}\n",
+          "check": true,
+          "version": "sing-box version"
+        }
+      ],
+      "ports": [
+        "8400/tcp",
+        "8500/tcp",
+        "8600/udp",
+        "9400/tcp"
+      ]
+    }
+  ],
+  "publicPorts": [
+    {
+      "server": "HK",
+      "ports": [
+        "8400/tcp",
+        "8500/tcp",
+        "8600/udp",
+        "9400/tcp"
+      ]
+    },
+    {
+      "server": "SG",
+      "ports": [
+        "8400/tcp",
+        "8500/tcp",
+        "8600/udp",
+        "9400/tcp"
+      ]
+    }
+  ],
+  "relays": [],
+  "groups": [],
+  "writes": []
+}

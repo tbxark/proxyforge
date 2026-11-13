@@ -1,0 +1,139 @@
+package bundle
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"encoding/json/v2"
+)
+
+// Key is key.json, the same shape as bundle/env.json: AUTH_TOKEN encrypts the whole bundle (and is the first URL
+// segment), and each SPECIFIC_TOKEN, keyed by a folder prefix such as "server/", encrypts the files under that folder.
+type Key struct {
+	AuthToken     string            `json:"AUTH_TOKEN"`
+	SpecificToken map[string]string `json:"SPECIFIC_TOKEN"`
+}
+
+// LoadOrCreateKey reads the key file. When it does not exist, a new one is written next to it: a random AUTH_TOKEN and a
+// random SPECIFIC_TOKEN for every top-level folder of dir. created reports which of the two happened.
+func LoadOrCreateKey(path, dir string) (key Key, created bool, err error) {
+	data, err := os.ReadFile(path)
+	if err == nil {
+		if err := json.Unmarshal(data, &key); err != nil {
+			return Key{}, false, fmt.Errorf("%s: %w", path, err)
+		}
+		if key.AuthToken == "" {
+			return Key{}, false, fmt.Errorf("%s: AUTH_TOKEN is empty", path)
+		}
+		return key, false, nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return Key{}, false, err
+	}
+	key, err = generateKey(dir)
+	if err != nil {
+		return Key{}, false, err
+	}
+	if err := writeKey(path, key); err != nil {
+		return Key{}, false, err
+	}
+	return key, true, nil
+}
+
+// MissingTokens lists the top-level folders of dir that have no SPECIFIC_TOKEN. Their files are still encrypted, but
+// only by AUTH_TOKEN, so anyone holding the auth token can read them.
+func MissingTokens(key Key, dir string) ([]string, error) {
+	folders, err := topFolders(dir)
+	if err != nil {
+		return nil, err
+	}
+	var missing []string
+	for _, name := range folders {
+		if _, ok := key.specificFor(name + "/"); !ok {
+			missing = append(missing, name)
+		}
+	}
+	return missing, nil
+}
+
+// specificFor returns the token of the longest prefix that name starts with.
+func (k Key) specificFor(name string) (string, bool) {
+	best := ""
+	for prefix := range k.SpecificToken {
+		if strings.HasPrefix(name, prefix) && len(prefix) > len(best) {
+			best = prefix
+		}
+	}
+	if best == "" {
+		return "", false
+	}
+	return k.SpecificToken[best], true
+}
+
+func generateKey(dir string) (Key, error) {
+	folders, err := topFolders(dir)
+	if err != nil {
+		return Key{}, err
+	}
+	auth, err := randomToken()
+	if err != nil {
+		return Key{}, err
+	}
+	key := Key{AuthToken: auth, SpecificToken: make(map[string]string, len(folders))}
+	for _, name := range folders {
+		token, err := randomToken()
+		if err != nil {
+			return Key{}, err
+		}
+		key.SpecificToken[name+"/"] = token
+	}
+	return key, nil
+}
+
+// writeKey creates the file owner-only and refuses to overwrite one that appeared in the meantime.
+func writeKey(path string, key Key) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	data, err := json.Marshal(key, json.Deterministic(true))
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(append(data, '\n')); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+func topFolders(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
+			names = append(names, e.Name())
+		}
+	}
+	return names, nil
+}
+
+func randomToken() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}

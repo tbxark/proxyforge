@@ -1,0 +1,156 @@
+{
+  "version": 2,
+  "nodes": [
+    {
+      "id": "proxy-1",
+      "type": "proxy",
+      "position": { "x": 0, "y": 0 },
+      "data": {
+        "protocol": "trojan",
+        "username": "user",
+        "password": "change-me",
+        "ports": "8400, 9400",
+        "publish": true
+      }
+    },
+    {
+      "id": "proxy-2",
+      "type": "proxy",
+      "position": { "x": 0, "y": 436 },
+      "data": {
+        "protocol": "anytls",
+        "username": "user",
+        "password": "change-me",
+        "ports": "8500",
+        "publish": true
+      }
+    },
+    {
+      "id": "proxy-3",
+      "type": "proxy",
+      "position": { "x": 0, "y": 872 },
+      "data": {
+        "protocol": "hysteria2",
+        "username": "",
+        "password": "change-me-too",
+        "ports": "8600",
+        "publish": true
+      }
+    },
+    {
+      "id": "server-4",
+      "type": "server",
+      "position": { "x": 1120, "y": 0 },
+      "data": {
+        "enabled": true,
+        "name": "HK",
+        "weight": 0,
+        "ip": "203.0.113.10",
+        "domain": "hk.example.com",
+        "ssh": "hk",
+        "hostRule": "{port}",
+        "skipVerify": true,
+        "singboxContainer": "",
+        "singboxPath": "",
+        "certPath": "",
+        "keyPath": "",
+        "generate": true,
+        "dir": "",
+        "autoWrite": false
+      }
+    },
+    {
+      "id": "server-5",
+      "type": "server",
+      "position": { "x": 1120, "y": 596 },
+      "data": {
+        "enabled": true,
+        "name": "SG",
+        "weight": 0,
+        "ip": "203.0.113.20",
+        "domain": "*.sg.example.com",
+        "ssh": "sg",
+        "hostRule": "{port}",
+        "skipVerify": false,
+        "singboxContainer": "",
+        "singboxPath": "",
+        "certPath": "",
+        "keyPath": "",
+        "generate": true,
+        "dir": "",
+        "autoWrite": false
+      }
+    },
+    {
+      "id": "subscription-6",
+      "type": "subscription",
+      "position": { "x": 1820, "y": 0 },
+      "data": {
+        "group": "main",
+        "formats": ["singbox", "clash", "surge"],
+        "protocols": ["trojan", "hysteria2", "anytls", "snell"],
+        "extra": [],
+        "dir": "",
+        "autoWrite": false
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "proxy-1:deploy->server-4:in",
+      "source": "proxy-1",
+      "sourceHandle": "deploy",
+      "target": "server-4",
+      "targetHandle": "in"
+    },
+    {
+      "id": "proxy-1:deploy->server-5:in",
+      "source": "proxy-1",
+      "sourceHandle": "deploy",
+      "target": "server-5",
+      "targetHandle": "in"
+    },
+    {
+      "id": "proxy-2:deploy->server-4:in",
+      "source": "proxy-2",
+      "sourceHandle": "deploy",
+      "target": "server-4",
+      "targetHandle": "in"
+    },
+    {
+      "id": "proxy-2:deploy->server-5:in",
+      "source": "proxy-2",
+      "sourceHandle": "deploy",
+      "target": "server-5",
+      "targetHandle": "in"
+    },
+    {
+      "id": "proxy-3:deploy->server-4:in",
+      "source": "proxy-3",
+      "sourceHandle": "deploy",
+      "target": "server-4",
+      "targetHandle": "in"
+    },
+    {
+      "id": "proxy-3:deploy->server-5:in",
+      "source": "proxy-3",
+      "sourceHandle": "deploy",
+      "target": "server-5",
+      "targetHandle": "in"
+    },
+    {
+      "id": "server-4:nodes->subscription-6:in",
+      "source": "server-4",
+      "sourceHandle": "nodes",
+      "target": "subscription-6",
+      "targetHandle": "in"
+    },
+    {
+      "id": "server-5:nodes->subscription-6:in",
+      "source": "server-5",
+      "sourceHandle": "nodes",
+      "target": "subscription-6",
+      "targetHandle": "in"
+    }
+  ]
+}

@@ -1,0 +1,126 @@
+// Package store keeps the user's configuration on disk: ~/.config/proxygen/.
+package store
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"github.com/tbxark/proxy/internal/core"
+)
+
+// Home is the directory holding everything proxygen saves: ~/.config/proxygen, or $PROXYGEN_HOME when set.
+func Home() (string, error) {
+	if dir := os.Getenv("PROXYGEN_HOME"); dir != "" {
+		return filepath.Abs(dir)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".config", "proxygen"), nil
+}
+
+// GraphPath is the graph file inside home.
+func GraphPath(home string) string { return filepath.Join(home, "graph.json") }
+
+// OutDir is where `generate` writes by default.
+func OutDir(home string) string { return filepath.Join(home, "out") }
+
+// Revision changes whenever the file is rewritten; it detects concurrent edits between the web UI and an editor.
+func Revision(path string) string {
+	info, err := os.Stat(path)
+	if err != nil {
+		return "missing"
+	}
+	return fmt.Sprintf("%d-%d", info.ModTime().UnixNano(), info.Size())
+}
+
+// Exists reports whether the graph file is there.
+func Exists(path string) bool { return Revision(path) != "missing" }
+
+// Read loads and normalises the graph file.
+func Read(path string) (*core.Graph, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("graph file not found: %s (start the web UI with \"proxygen serve\" and draw one)", path)
+	}
+	if err != nil {
+		return nil, err
+	}
+	g, err := core.ParseGraph(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return g, nil
+}
+
+// ReadOrEmpty is Read, except that a missing file is an empty graph.
+func ReadOrEmpty(path string) (*core.Graph, error) {
+	if !Exists(path) {
+		return core.EmptyGraph(), nil
+	}
+	return Read(path)
+}
+
+// Write replaces the file atomically. It holds passwords, so the directory and the file are owner-only.
+func Write(path string, g *core.Graph) error { return writeFile(path, core.FormatGraph(g)) }
+
+// ConfigsPath is the configs file (templates and the canvas that fills them) inside home.
+func ConfigsPath(home string) string { return filepath.Join(home, "configs.json") }
+
+// ReadConfigs loads the configs file; a missing file is an empty canvas.
+func ReadConfigs(path string) (*core.ConfigSet, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return core.EmptyConfigs(), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	set, err := core.ParseConfigs(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return set, nil
+}
+
+// WriteConfigs replaces the configs file atomically. Templates and links can hold addresses and secrets: owner-only.
+func WriteConfigs(path string, set *core.ConfigSet) error {
+	return writeFile(path, core.FormatConfigs(set))
+}
+
+// ConfigsDir is the directory the configs are written to: the set's own `dir`, or `out/configs` in home.
+func ConfigsDir(set *core.ConfigSet, home string) (string, error) {
+	if set.Dir == "" {
+		return filepath.Join(OutDir(home), "configs"), nil
+	}
+	return ResolveDir(set.Dir, home)
+}
+
+// CacheDir holds what was fetched from subscription links.
+func CacheDir(home string) string { return filepath.Join(home, "cache") }
+
+// ErrRender marks a config that could not be rendered.
+var ErrRender = errors.New("config did not render")
+
+// WriteConfigOutputs puts the rendered configs in dir. Nothing is written when one of them failed to render, so a
+// half-broken set never replaces good files.
+func WriteConfigOutputs(outputs []core.ConfigOutput, dir string) ([]string, error) {
+	for _, o := range outputs {
+		if o.Error != "" {
+			return nil, fmt.Errorf("%s: %s: %w", o.Name, o.Error, ErrRender)
+		}
+	}
+	written := []string{}
+	for _, o := range outputs {
+		target := filepath.Join(dir, filepath.FromSlash(o.Path))
+		if err := writeFile(target, o.Content); err != nil {
+			return written, err
+		}
+		written = append(written, target)
+	}
+	return written, nil
+}

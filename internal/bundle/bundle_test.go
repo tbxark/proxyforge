@@ -1,0 +1,260 @@
+package bundle
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func writeTree(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, content := range files {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func TestEncryptDecryptRoundTrip(t *testing.T) {
+	text := "hello 世界\n{\"a\":1}"
+	enc, err := Encrypt(text, "secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Decrypt(enc, "secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != text {
+		t.Fatalf("got %q, want %q", got, text)
+	}
+	if _, err := Decrypt(enc, "wrong"); err == nil {
+		t.Fatal("decrypting with the wrong password succeeded")
+	}
+}
+
+func TestPackEncryptsEachFolderWithItsOwnToken(t *testing.T) {
+	dir := writeTree(t, map[string]string{
+		"server/us/sing-box":  "server config",
+		"client/surge/a.conf": "client config",
+		"root.txt":            "plain at the top",
+		".DS_Store":           "junk",
+	})
+	key, created, err := LoadOrCreateKey(filepath.Join(t.TempDir(), "key.json"), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !created {
+		t.Fatal("a missing key file should be created")
+	}
+
+	text, files, err := Pack(dir, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 3 {
+		t.Fatalf("packed %v, want 3 files (.DS_Store is skipped)", files)
+	}
+	entries, err := Unpack(text, key.AuthToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := entries[".DS_Store"]; ok {
+		t.Error(".DS_Store was packed")
+	}
+	if entries["root.txt"] != "plain at the top" {
+		t.Errorf("root file should stay plain inside the outer layer, got %q", entries["root.txt"])
+	}
+	for name, token := range map[string]string{"server/us/sing-box": key.SpecificToken["server/"], "client/surge/a.conf": key.SpecificToken["client/"]} {
+		got, err := Decrypt(entries[name], token)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got == "" {
+			t.Errorf("%s decrypted to nothing", name)
+		}
+	}
+}
+
+func TestLoadOrCreateKeyReusesTheFileAndMatchesFolders(t *testing.T) {
+	dir := writeTree(t, map[string]string{"server/us/x": "a", "client/y": "b", "configs/z": "c"})
+	path := filepath.Join(t.TempDir(), "key.json")
+
+	first, created, err := LoadOrCreateKey(path, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !created {
+		t.Fatal("first call should create the key")
+	}
+	for _, folder := range []string{"server/", "client/", "configs/"} {
+		if first.SpecificToken[folder] == "" {
+			t.Errorf("no token generated for %s", folder)
+		}
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Errorf("key mode %v, want 0600", info.Mode().Perm())
+	}
+
+	second, created, err := LoadOrCreateKey(path, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created || second.AuthToken != first.AuthToken || second.SpecificToken["server/"] != first.SpecificToken["server/"] {
+		t.Fatal("second call should load the same key")
+	}
+}
+
+func TestMissingTokensListsFoldersWithoutAToken(t *testing.T) {
+	dir := writeTree(t, map[string]string{"server/a": "a", "pve/b": "b"})
+	key := Key{AuthToken: "auth", SpecificToken: map[string]string{"server/": "s"}}
+	missing, err := MissingTokens(key, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(missing) != 1 || missing[0] != "pve" {
+		t.Fatalf("missing %v, want [pve]", missing)
+	}
+}
+
+func TestHandlerServesLikeTheWorker(t *testing.T) {
+	dir := writeTree(t, map[string]string{"server/us/sing-box": "server config", "root.txt": "plain"})
+	key, _, err := LoadOrCreateKey(filepath.Join(t.TempDir(), "key.json"), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, _, err := Pack(dir, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := Handler(openText(t, text))
+	specific := key.SpecificToken["server/"]
+
+	cases := []struct {
+		name, method, target string
+		wantStatus           int
+		wantBody             string
+	}{
+		{"plain file", http.MethodGet, "/" + key.AuthToken + "/root.txt", http.StatusOK, "plain"},
+		{"nested file with token", http.MethodGet, "/" + key.AuthToken + "/server/us/sing-box?token=" + specific, http.StatusOK, "server config"},
+		{"wrong specific token", http.MethodGet, "/" + key.AuthToken + "/server/us/sing-box?token=nope", http.StatusFound, ""},
+		{"wrong auth token", http.MethodGet, "/nope/root.txt", http.StatusFound, ""},
+		{"unknown file", http.MethodGet, "/" + key.AuthToken + "/missing", http.StatusFound, ""},
+		{"no key", http.MethodGet, "/" + key.AuthToken, http.StatusFound, ""},
+		{"not GET", http.MethodPost, "/" + key.AuthToken + "/root.txt", http.StatusFound, ""},
+		{"root", http.MethodGet, "/", http.StatusFound, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.target, nil))
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("status %d, want %d", rec.Code, tc.wantStatus)
+			}
+			if tc.wantStatus == http.StatusFound {
+				if loc := rec.Header().Get("Location"); loc != DefaultRedirect {
+					t.Errorf("redirected to %q, want %q", loc, DefaultRedirect)
+				}
+				return
+			}
+			if rec.Body.String() != tc.wantBody {
+				t.Errorf("body %q, want %q", rec.Body.String(), tc.wantBody)
+			}
+		})
+	}
+}
+
+// openText puts text in a file and opens it as a Source, the way bundle-server does.
+func openText(t *testing.T, text string) *Source {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "bundle.txt")
+	if err := WriteText(path, text); err != nil {
+		t.Fatal(err)
+	}
+	src, err := OpenSource(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return src
+}
+
+func TestSourceReloadsWhenTheFileChanges(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bundle.txt")
+	if err := WriteText(path, "first"); err != nil {
+		t.Fatal(err)
+	}
+	src, err := OpenSource(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if src.Text() != "first" {
+		t.Fatalf("text %q, want first", src.Text())
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go src.Watch(ctx, 5*time.Millisecond)
+
+	if err := WriteText(path, "second"); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for src.Text() != "second" {
+		if time.Now().After(deadline) {
+			t.Fatalf("text still %q after the file changed", src.Text())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	// A broken upload (empty file) must keep the last good text.
+	if err := os.WriteFile(path, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if src.Text() != "second" {
+		t.Fatalf("empty file replaced the bundle: %q", src.Text())
+	}
+}
+
+func TestOpenSourceRejectsMissingOrEmptyFile(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := OpenSource(filepath.Join(dir, "missing.txt")); err == nil {
+		t.Error("missing file accepted")
+	}
+	empty := filepath.Join(dir, "empty.txt")
+	if err := os.WriteFile(empty, []byte("\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenSource(empty); err == nil {
+		t.Error("empty file accepted")
+	}
+}
+
+func TestLinksAddTheSpecificTokenAndEscapeThePath(t *testing.T) {
+	key := Key{AuthToken: "auth", SpecificToken: map[string]string{"server/": "s3cr3t"}}
+	links := Links("https://nodes.example/", key, []string{"client/a.conf", "server/us/sing box", "root.txt"})
+	want := []string{
+		"https://nodes.example/auth/client/a.conf",
+		"https://nodes.example/auth/server/us/sing%20box?token=s3cr3t",
+		"https://nodes.example/auth/root.txt",
+	}
+	for i, link := range links {
+		if link.URL != want[i] {
+			t.Errorf("link %d = %s, want %s", i, link.URL, want[i])
+		}
+	}
+}
