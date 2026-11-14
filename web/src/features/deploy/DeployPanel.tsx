@@ -6,6 +6,7 @@ import { Button } from '@/shared/ui/button';
 import { Switch } from '@/shared/ui/switch';
 import { summarizeJob } from '@/features/deploy/job-view.ts';
 import type { ServerView, Status, StepView } from '@/features/deploy/job-view.ts';
+import type { ProbeSummary } from '@/features/deploy/types.ts';
 import { cn } from '@/shared/lib/utils';
 import { useGraphStore } from '@/features/graph/store/graph.ts';
 import { useJobStore } from '@/features/deploy/store.ts';
@@ -274,14 +275,7 @@ export function DeployPanel({ canDeploy, reason }: { canDeploy: boolean; reason:
               </div>
               {view.probe.results.length > 0 && (
                 <ul className="divide-y divide-border/50 px-3 py-1">
-                  {view.probe.results.map(r => (
-                    <li key={`${r.server}-${r.name}`} className="flex items-center gap-2 py-1 text-xs">
-                      <StatusIcon status={r.ok ? 'ok' : 'failed'} />
-                      <span className="w-40 shrink-0 truncate font-mono">{r.name}</span>
-                      <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground" title={r.endpoint}>{r.endpoint}</span>
-                      <span className={cn('shrink-0 font-mono text-[11px]', r.ok ? 'text-emerald-300' : 'text-red-300')}>{r.ok ? `${r.ms} ms` : r.error}</span>
-                    </li>
-                  ))}
+                  {view.probe.results.map(r => <ProbeRow key={`${r.server}-${r.name}`} result={r} />)}
                 </ul>
               )}
               {view.probe.status === 'failed' && view.probe.results.length === 0 && view.probe.detail && <p className="px-3 py-2 text-xs text-red-200">{view.probe.detail}</p>}
@@ -298,5 +292,33 @@ export function DeployPanel({ canDeploy, reason }: { canDeploy: boolean; reason:
       )}
       {!hasJob && kind === undefined && !pending && deployable.length > 0 && <p className="text-[11px] text-muted-foreground">No jobs yet. “Preview” is read-only and compares with the config on the server; “Deploy” asks for confirmation first.</p>}
     </div>
+  );
+}
+
+/** One tested node: result on the row; the time of each step and sing-box's log for the node unfold below (open for failures). */
+function ProbeRow({ result: r }: { result: ProbeSummary }) {
+  const phases = [['connect', r.connectMs], ['TLS', r.tlsMs], ['first byte', r.firstByteMs]] as const;
+  const hasDetail = (r.log?.length ?? 0) > 0 || phases.some(([, ms]) => ms);
+  return (
+    <li className="py-1 text-xs">
+      <details className="group" open={!r.ok && hasDetail}>
+        <summary className={cn('flex items-center gap-2 list-none', hasDetail && 'cursor-pointer')}>
+          <StatusIcon status={r.ok ? 'ok' : 'failed'} />
+          <span className="w-40 shrink-0 truncate font-mono">{r.name}</span>
+          <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground" title={r.endpoint}>{r.endpoint}</span>
+          <span className={cn('min-w-0 shrink truncate font-mono text-[11px]', r.ok ? 'text-emerald-300' : 'text-red-300')} title={r.ok ? undefined : r.error}>{r.ok ? `${r.ms} ms` : r.error}</span>
+          <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90', !hasDetail && 'invisible')} />
+        </summary>
+        {hasDetail && (
+          <div className="mt-1 flex flex-col gap-1 pl-6">
+            <p className="font-mono text-[11px] text-muted-foreground">{phases.map(([label, ms]) => `${label} ${ms ?? 0} ms`).join(' · ')}</p>
+            {!r.ok && <p className="whitespace-pre-wrap break-all font-mono text-[11px] text-red-300">{r.error}</p>}
+            {(r.log?.length ?? 0) > 0 && (
+              <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted/40 px-2 py-1.5 font-mono text-[10.5px] leading-relaxed text-muted-foreground">{r.log!.join('\n')}</pre>
+            )}
+          </div>
+        )}
+      </details>
+    </li>
   );
 }

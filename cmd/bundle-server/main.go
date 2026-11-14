@@ -1,4 +1,4 @@
-// bundle-server serves the encrypted bundle that bundle-encrypt writes. It reads the text from a file, and reloads the file
+// bundle-server serves the encrypted bundle that "proxygen bundle" writes. It reads the text from a file, and reloads the file
 // whenever it changes, so a new bundle needs no restart. The tokens come with each request.
 package main
 
@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 
@@ -27,7 +26,7 @@ func main() {
 
 func run() error {
 	addr := flag.String("addr", "127.0.0.1:8092", "listen address")
-	configs := flag.String("configs", "", "encrypted text written by bundle-encrypt; reloaded when it changes (default ~/.config/proxygen/bundle.txt)")
+	configs := flag.String("configs", "", "encrypted text written by proxygen bundle pack; reloaded when it changes (default ~/.config/proxygen/bundle.txt)")
 	reload := flag.Duration("reload", 2*time.Second, "how often to check the configs file")
 	flag.Parse()
 
@@ -37,7 +36,7 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		*configs = filepath.Join(home, "bundle.txt")
+		*configs = store.BundleTextPath(home)
 	}
 	src, err := bundle.OpenSource(*configs)
 	if err != nil {

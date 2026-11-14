@@ -16,6 +16,7 @@ import (
 
 	"github.com/tbxark/proxy/internal/graph"
 	"github.com/tbxark/proxy/internal/ops"
+	"github.com/tbxark/proxy/internal/probe"
 	"github.com/tbxark/proxy/internal/store"
 )
 
@@ -46,7 +47,7 @@ func newFixture(t *testing.T) *fixture {
 		StatePath: f.statePath,
 		Deps: ops.Deps{
 			RemoteFor: func(string) ops.Remote { return f.gatedRemote() },
-			Probe:     func(context.Context, []graph.ClientNode) ([]ops.ProbeResult, error) { return nil, nil },
+			Probe:     func(context.Context, []graph.ClientNode) ([]probe.Result, error) { return nil, nil },
 		},
 		PollInterval: 20 * time.Millisecond,
 	})

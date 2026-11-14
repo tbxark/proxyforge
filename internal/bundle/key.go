@@ -19,16 +19,25 @@ type Key struct {
 	SpecificToken map[string]string `json:"SPECIFIC_TOKEN"`
 }
 
+// ParseKey reads the text of a key file.
+func ParseKey(data []byte) (Key, error) {
+	var key Key
+	if err := json.Unmarshal(data, &key); err != nil {
+		return Key{}, err
+	}
+	if key.AuthToken == "" {
+		return Key{}, errors.New("AUTH_TOKEN is empty")
+	}
+	return key, nil
+}
+
 // LoadOrCreateKey reads the key file. When it does not exist, a new one is written next to it: a random AUTH_TOKEN and a
 // random SPECIFIC_TOKEN for every top-level folder of dir. created reports which of the two happened.
 func LoadOrCreateKey(path, dir string) (key Key, created bool, err error) {
 	data, err := os.ReadFile(path)
 	if err == nil {
-		if err := json.Unmarshal(data, &key); err != nil {
+		if key, err = ParseKey(data); err != nil {
 			return Key{}, false, fmt.Errorf("%s: %w", path, err)
-		}
-		if key.AuthToken == "" {
-			return Key{}, false, fmt.Errorf("%s: AUTH_TOKEN is empty", path)
 		}
 		return key, false, nil
 	}

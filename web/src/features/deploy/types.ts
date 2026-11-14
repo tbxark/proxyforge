@@ -19,6 +19,12 @@ export interface ProbeSummary {
   ok: boolean;
   ms: number;
   error: string;
+  /** Milliseconds connecting to the node, in the TLS handshake through it, and waiting for the first byte (0 when not reached). */
+  connectMs?: number;
+  tlsMs?: number;
+  firstByteMs?: number;
+  /** What sing-box logged about the node. */
+  log?: string[];
 }
 
 export type JobEvent =

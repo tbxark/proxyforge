@@ -69,6 +69,18 @@ func ReadOrEmpty(path string) (*graph.Graph, error) {
 // Write replaces the file atomically. It holds passwords, so the directory and the file are owner-only.
 func Write(path string, g *graph.Graph) error { return writeFile(path, graph.FormatGraph(g)) }
 
+// KeyPath is the file with the bundle tokens (AUTH_TOKEN and the SPECIFIC_TOKEN of each folder) inside home.
+func KeyPath(home string) string { return filepath.Join(home, "key.json") }
+
+// BundleTextPath is the encrypted bundle that bundle-server serves, inside home.
+func BundleTextPath(home string) string { return filepath.Join(home, "bundle.txt") }
+
+// BundleSettingsPath is bundle.json (where the bundle is published) inside home.
+func BundleSettingsPath(home string) string { return filepath.Join(home, "bundle.json") }
+
+// BackupSettingsPath is backup.json (where backups go, and which SSH key they use) inside home.
+func BackupSettingsPath(home string) string { return filepath.Join(home, "backup.json") }
+
 // ConfigsPath is the configs file (templates and the canvas that fills them) inside home.
 func ConfigsPath(home string) string { return filepath.Join(home, "configs.json") }
 

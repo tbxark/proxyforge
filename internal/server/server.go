@@ -17,6 +17,7 @@ import (
 	"github.com/tbxark/proxy/internal/graph"
 	"github.com/tbxark/proxy/internal/issue"
 	"github.com/tbxark/proxy/internal/ops"
+	"github.com/tbxark/proxy/internal/probe"
 	"github.com/tbxark/proxy/internal/store"
 )
 
@@ -43,16 +44,12 @@ type Options struct {
 	PollInterval time.Duration
 }
 
-// DefaultDeps uses real ssh and the sing-box found on this machine.
+// DefaultDeps uses real ssh and probes nodes with the embedded sing-box.
 func DefaultDeps() ops.Deps {
 	return ops.Deps{
 		RemoteFor: ops.SSH,
-		Probe: func(ctx context.Context, nodes []graph.ClientNode) ([]ops.ProbeResult, error) {
-			bin, err := ops.FindSingbox("")
-			if err != nil {
-				return nil, err
-			}
-			return ops.ProbeNodes(ctx, nodes, ops.ProbeOptions{Singbox: bin})
+		Probe: func(ctx context.Context, nodes []graph.ClientNode) ([]probe.Result, error) {
+			return probe.Run(ctx, nodes, probe.Options{})
 		},
 	}
 }

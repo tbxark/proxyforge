@@ -2,7 +2,6 @@ package ops
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -81,23 +80,3 @@ func (h *fakeHost) restarts(t *testing.T) int {
 }
 
 func (h *fakeHost) live(t *testing.T) string { return readFile(t, h.config) }
-
-// The test binary doubles as a fake sing-box: a script that re-executes it with this variable set.
-const helperEnv = "PROXYGEN_FAKE_SINGBOX"
-
-func fakeSingbox(t *testing.T) string {
-	t.Helper()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := exec.LookPath("sh"); err != nil {
-		t.Skip("no sh")
-	}
-	path := filepath.Join(t.TempDir(), "sing-box")
-	script := "#!/bin/sh\n" + helperEnv + "=1 exec " + "'" + exe + "'" + " -test.run=TestHelperFakeSingbox -- \"$@\"\n"
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}

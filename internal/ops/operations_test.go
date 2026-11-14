@@ -2,13 +2,17 @@ package ops
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/tbxark/proxy/internal/graph"
+	"github.com/tbxark/proxy/internal/probe"
 )
 
 func buildResult(t *testing.T, h *fakeHost, password string) *graph.CompileResult {
@@ -31,15 +35,15 @@ func buildResult(t *testing.T, h *fakeHost, password string) *graph.CompileResul
 	return result
 }
 
-func okProbe(_ context.Context, nodes []graph.ClientNode) ([]ProbeResult, error) {
-	out := make([]ProbeResult, len(nodes))
+func okProbe(_ context.Context, nodes []graph.ClientNode) ([]probe.Result, error) {
+	out := make([]probe.Result, len(nodes))
 	for i, n := range nodes {
-		out[i] = ProbeResult{Node: n, OK: true, HTTPCode: 204, MS: 12}
+		out[i] = probe.Result{Node: n, OK: true, HTTPCode: 204, MS: 12}
 	}
 	return out, nil
 }
 
-func testDeps(h *fakeHost, probe func(context.Context, []graph.ClientNode) ([]ProbeResult, error)) Deps {
+func testDeps(h *fakeHost, probe func(context.Context, []graph.ClientNode) ([]probe.Result, error)) Deps {
 	return Deps{RemoteFor: func(string) Remote { return h.remote }, Probe: probe, ObserveSeconds: 0.2}
 }
 
@@ -169,8 +173,8 @@ func TestDeployRollsBackAnUnhealthyContainerAndReportsIt(t *testing.T) {
 
 func TestFailingProbeFailsTheJobWithPerNodeResults(t *testing.T) {
 	h := newFakeHost(t)
-	probe := func(_ context.Context, nodes []graph.ClientNode) ([]ProbeResult, error) {
-		return []ProbeResult{{Node: nodes[0], Error: "timed out"}}, nil
+	probe := func(_ context.Context, nodes []graph.ClientNode) ([]probe.Result, error) {
+		return []probe.Result{{Node: nodes[0], Error: "timed out"}}, nil
 	}
 	ok, events := runOp(t, KindDeploy, buildResult(t, h, "pw"), JobOptions{}, testDeps(h, probe))
 	e := find(events, "probe", StepFailed)
@@ -179,14 +183,32 @@ func TestFailingProbeFailsTheJobWithPerNodeResults(t *testing.T) {
 	}
 }
 
-func TestMissingSingboxIsAFailedProbeWithoutHidingTheDeploy(t *testing.T) {
+func TestProbeResultsCarryTheTimingsAndLogOfEachNode(t *testing.T) {
 	h := newFakeHost(t)
-	probe := func(context.Context, []graph.ClientNode) ([]ProbeResult, error) {
-		return nil, errors.New("sing-box not found. Install it (brew install sing-box)")
+	probe := func(_ context.Context, nodes []graph.ClientNode) ([]probe.Result, error) {
+		return []probe.Result{{Node: nodes[0], Error: "EOF", ConnectMS: 350, TLSMS: 180, Log: []string{"INFO outbound/trojan: connect"}}}, nil
+	}
+	_, events := runOp(t, KindDeploy, buildResult(t, h, "pw"), JobOptions{}, testDeps(h, probe))
+	e := find(events, "probe", StepFailed)
+	if e == nil {
+		t.Fatal("no probe event")
+	}
+	text, _ := json.Marshal(e.Results[0])
+	for _, want := range []string{`"connectMs":350`, `"tlsMs":180`, `"log":["INFO outbound/trojan: connect"]`} {
+		if !strings.Contains(string(text), want) {
+			t.Errorf("missing %s in %s", want, text)
+		}
+	}
+}
+
+func TestFailedProbeSetupIsAFailedProbeWithoutHidingTheDeploy(t *testing.T) {
+	h := newFakeHost(t)
+	probe := func(context.Context, []graph.ClientNode) ([]probe.Result, error) {
+		return nil, errors.New("start sing-box: boom")
 	}
 	ok, events := runOp(t, KindDeploy, buildResult(t, h, "pw"), JobOptions{}, testDeps(h, probe))
 	e := find(events, "probe", StepFailed)
-	if ok || !strings.Contains(strings.Join(steps(events), " "), "sing-box/health:ok") || e == nil || !strings.Contains(e.Detail, "brew install sing-box") {
+	if ok || !strings.Contains(strings.Join(steps(events), " "), "sing-box/health:ok") || e == nil || !strings.Contains(e.Detail, "start sing-box: boom") {
 		t.Errorf("ok=%v probe=%+v", ok, e)
 	}
 }
@@ -284,5 +306,34 @@ func TestPlanForAFirstDeploymentAndWithoutTheFirewall(t *testing.T) {
 	assertEqual(t, steps(events), []string{"sing-box/preflight:ok", "sing-box/diff:ok"})
 	if d := detailOf(events, "diff"); !strings.HasPrefix(d, "first deployment") {
 		t.Errorf("diff = %q", d)
+	}
+}
+
+func TestPushFileReplacesTheFileAndKeepsItReadable(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("no sh")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "bundle.txt")
+	for _, content := range []string{"first", "second"} {
+		if err := PushFile(context.Background(), Local(nil), path, content); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := os.ReadFile(path); string(got) != content {
+			t.Fatalf("file holds %q, want %q", got, content)
+		}
+	}
+	if info, _ := os.Stat(path); info.Mode().Perm() != 0o644 {
+		t.Errorf("mode %v, want 0644", info.Mode().Perm())
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("leftovers: %v", entries)
+	}
+	err := PushFile(context.Background(), Local(nil), filepath.Join(dir, "missing", "bundle.txt"), "x")
+	if err == nil || !strings.Contains(err.Error(), "directory does not exist") {
+		t.Errorf("a missing directory must fail clearly, got %v", err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Errorf("a failed push touched the existing file: %v", err)
 	}
 }

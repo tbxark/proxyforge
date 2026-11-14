@@ -6,10 +6,10 @@ import (
 	"strings"
 
 	"github.com/tbxark/proxy/internal/graph"
-	"github.com/tbxark/proxy/internal/ops"
+	"github.com/tbxark/proxy/internal/probe"
 )
 
-func probe(ctx context.Context, result *graph.CompileResult, servers []string, o *options) error {
+func probeCommand(ctx context.Context, result *graph.CompileResult, servers []string, o *options) error {
 	names := splitList(o.node)
 	var nodes []graph.ClientNode
 	for _, n := range result.Nodes {
@@ -29,20 +29,16 @@ func probe(ctx context.Context, result *graph.CompileResult, servers []string, o
 		fmt.Println("No nodes to probe.")
 		return nil
 	}
-	bin, err := ops.FindSingbox(o.singbox)
-	if err != nil {
-		return err
-	}
 	url := o.url
 	if url == "" {
-		url = ops.DefaultProbeURL
+		url = probe.DefaultURL
 	}
-	fmt.Printf("Probing %d node(s) through %s -> %s\n", len(nodes), bin, url)
-	results, err := ops.ProbeNodes(ctx, nodes, ops.ProbeOptions{Singbox: bin, URL: o.url, TimeoutSeconds: o.timeout})
+	fmt.Printf("Probing %d node(s) -> %s\n", len(nodes), url)
+	results, err := probe.Run(ctx, nodes, probe.Options{URL: o.url, TimeoutSeconds: o.timeout})
 	if err != nil {
 		return err
 	}
-	for _, line := range ops.FormatProbe(results) {
+	for _, line := range probe.Format(results, o.verbose) {
 		fmt.Println(line)
 	}
 	failed := 0

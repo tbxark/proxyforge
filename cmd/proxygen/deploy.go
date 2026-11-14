@@ -10,6 +10,7 @@ import (
 
 	"github.com/tbxark/proxy/internal/graph"
 	"github.com/tbxark/proxy/internal/ops"
+	"github.com/tbxark/proxy/internal/probe"
 )
 
 var stepLabel = map[string]string{
@@ -90,12 +91,8 @@ func operate(ctx context.Context, kind ops.JobKind, result *graph.CompileResult,
 	if o.noTest {
 		options.Test = &no
 	}
-	deps := ops.Deps{RemoteFor: ops.SSH, Probe: func(ctx context.Context, nodes []graph.ClientNode) ([]ops.ProbeResult, error) {
-		bin, err := ops.FindSingbox(o.singbox)
-		if err != nil {
-			return nil, err
-		}
-		return ops.ProbeNodes(ctx, nodes, ops.ProbeOptions{Singbox: bin, URL: o.url, TimeoutSeconds: o.timeout})
+	deps := ops.Deps{RemoteFor: ops.SSH, Probe: func(ctx context.Context, nodes []graph.ClientNode) ([]probe.Result, error) {
+		return probe.Run(ctx, nodes, probe.Options{URL: o.url, TimeoutSeconds: o.timeout})
 	}}
 
 	fmt.Printf("%s plan:\n", map[ops.JobKind]string{ops.KindDeploy: "Deploy", ops.KindRollback: "Rollback", ops.KindFirewall: "Firewall"}[kind])

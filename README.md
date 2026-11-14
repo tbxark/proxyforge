@@ -6,7 +6,7 @@
 - **Go 做后端，TS 只负责界面**：Go 程序（`proxygen`）负责读写本地文件、校验图、生成配置、通过 ssh 执行部署、本机探测，并提供 HTTP 接口；
   `web/` 里的 Vite + React 只负责画布和面板的渲染（生成结果也由后端给出，网页每次编辑都会请求 `/api/compile`）。
 - **开发用 Vite，生产内嵌**：开发时 `make dev` 同时启动 Go 后端和 Vite（热更新，`/api` 由 Vite 转发给后端）；
-  生产时 `make build` 把网页构建后用 `go:embed` 嵌进同一个二进制 `bin/proxygen`，一个文件就是全部。
+  生产时 `make install` 把网页构建后用 `go:embed` 嵌进同一个二进制 `proxygen`，一个文件就是全部。
 - **所有配置保存在 `~/.config/proxygen/`**（`PROXYGEN_HOME` 可改位置，目录权限 700）：
   `graph.json` 是唯一数据源（文件权限 600），`out/` 是 `generate` 的默认输出目录。
 - **两种改法，同一份文件**：小改动直接用编辑器改 JSON；大改动打开网页（画布）改。
@@ -17,14 +17,13 @@
   （`/etc/sing-box/cert.pem`、`key.pem`），客户端默认跳过证书校验。
 
 ```sh
-make install    # 安装网页依赖（pnpm）
+make prepare    # 安装网页依赖（pnpm）
 make dev        # 开发：Go 后端 127.0.0.1:8787 + Vite（热更新），打开 Vite 打印的地址
-make build      # 生产：构建网页并嵌入，得到 bin/proxygen
-bin/proxygen    # 等同 proxygen serve：打开 http://127.0.0.1:8787
-make generate   # 输出到 ~/.config/proxygen/out/
-make configs    # 渲染完整客户端配置（模板和画布在 ~/.config/proxygen/configs.json）
-make deploy     # ufw + 部署 + 重启 + 连接测试
-make test       # Go 测试 + 网页测试 + 类型检查
+make install    # 生产：构建网页并嵌入，go install 得到 proxygen
+proxygen        # 等同 proxygen serve：打开 http://127.0.0.1:8787
+proxygen generate   # 输出到 ~/.config/proxygen/out/
+proxygen configs    # 渲染完整客户端配置（模板和画布在 ~/.config/proxygen/configs.json）
+proxygen deploy     # ufw + 部署 + 重启 + 连接测试
 ```
 
 ### 完整客户端配置（配置画布 + 模板）
@@ -42,23 +41,25 @@ make test       # Go 测试 + 网页测试 + 类型检查
   模板的槽位就是它的输入口，把节点连上去（同类才能连：文本接文本槽位，规则接规则，sing-box 链接接 sing-box 槽位）。**没连线的槽位用模板里的缺省值**。
   一份 Clash 模板就够 mac / win / tproxy 三个配置：header 是文本槽位，三个配置各连各的文本节点。
 - 订阅链接的内容保存在 `~/.config/proxygen/cache/`：网页预览优先用缓存，点「刷新订阅」才重新拉取；命令行默认重新拉取，`--offline` 只用缓存。
-- 命令行和网页走同一套：`proxygen configs [--only 名字,…] [--out 目录] [--offline] [--stdout]`（`make configs`）。输出目录默认 `~/.config/proxygen/out/configs`，可在右侧「Output」标签里改。
+- 命令行和网页走同一套：`proxygen configs [--only 名字,…] [--out 目录] [--offline] [--stdout]`。输出目录默认 `~/.config/proxygen/out/configs`，可在右侧「Output」标签里改。
   有任何配置渲染失败时**不写任何文件**。
 
 ### 代码结构
 
 ```
-cmd/proxygen/    命令行入口，一个命令一个文件（serve / generate / configs / deploy / firewall / test / rollback / status / path）
-cmd/bundle-*/    加密分发：bundle-encrypt 把 out/ 打包加密成一个文本，bundle-server 在服务器上提供下载（见「加密分发」）
+cmd/proxygen/    命令行入口，一个命令一个文件（serve / generate / configs / bundle / backup / deploy / firewall / test / rollback / status / path）
+cmd/bundle-server/ 服务器上提供加密 bundle 下载的独立二进制（本机的打包与上传是 `proxygen bundle` 子命令，见「加密分发」）
 internal/
   graph/         代理图（纯逻辑，没有副作用）：模型与解析（含旧格式迁移）、校验、sing-box 与三种订阅的生成
   configs/       完整客户端配置（纯逻辑，与代理图互不依赖）：模板渲染、规则集、Surge 检查
   deploy/        远端脚本（纯字符串，可测试）：预检、上传、校验、替换、健康检查、回滚、ufw
   jsonobj/       保持键顺序的 JSON 对象
   issue/         问题报告 Issue（graph 和 configs 共用）
-  ops/           执行：ssh、订阅链接的拉取与缓存、部署/回滚/防火墙流程（事件流）、任务队列、本机 sing-box 探测
+  ops/           执行：ssh、订阅链接的拉取与缓存、部署/回滚/防火墙流程（事件流）、任务队列
+  probe/         连接测试：内嵌 sing-box 库，在进程内经各节点发请求（不需要本机 sing-box），带分阶段耗时和每个节点的日志
   server/        HTTP 接口（/api/state、/api/compile、/api/configs、/api/jobs …）与内嵌网页的静态服务
   store/         ~/.config/proxygen 的读写（graph.json、configs.json；权限、修订号）
+  backup/        用 SSH 公钥（age）加密备份和恢复配置文件
   bundle/        加密分发：打包、AES-256-GCM 加解密、令牌文件（key.json）、HTTP 服务
   atomicfile/    原子写文件
   webui/         go:embed 内嵌的网页构建产物（dist/，由 Vite 输出到这里）
@@ -225,7 +226,7 @@ Go 里 `graph`、`configs`、`deploy` 之间的依赖只有 graph → deploy / j
 | 改密码 | 改对应代理节点的 `password` |
 | 加服务器 | 复制一个服务器节点，改名称/域名/ssh，把代理连上去 |
 | 看生成结果 | 网页「生成结果」（底部的「写出全部」把所有文件写到一个目录，目录留空是 `~/.config/proxygen/out/`，浏览器会记住），或 `proxygen generate`（默认输出到 `~/.config/proxygen/out/`，`--out` 指定别处） |
-| 上线 | 网页「部署」，或 `proxygen deploy --server SG`（不带 `--server` 则全部；`make deploy SERVER=SG` 等价） |
+| 上线 | 网页「部署」，或 `proxygen deploy --server SG`（不带 `--server` 则全部） |
 | 回滚 | 网页「部署 → 回滚」，或 `proxygen rollback --server SG` |
 
 ## 部署流程
@@ -238,7 +239,7 @@ Go 里 `graph`、`configs`、`deploy` 之间的依赖只有 graph → deploy / j
    备份为 `<path>.bak` 并替换（保留权限）→ `docker restart <容器>` → **健康检查**
    （running 且没有再次重启）→ 不健康则**自动回滚**。
 4. **ufw：确认健康后再删除**不再需要的端口（回滚时旧端口还在）。
-5. 全部完成后，用本机 sing-box 对这些服务器的**所有节点做连接测试**。
+5. 全部完成后，用内嵌的 sing-box 对这些服务器的**所有节点做连接测试**。
 
 `proxygen deploy` 会先打印计划并要求确认；`--dry-run` 只打印（还会只读地查看 ufw 将发生的变化）；
 非交互环境加 `--yes`。校验有错误时不会碰任何服务器。
@@ -297,6 +298,45 @@ Go 里 `graph`、`configs`、`deploy` 之间的依赖只有 graph → deploy / j
 
 ### 连接测试
 
+`proxygen test`（或部署后自动执行）：用内嵌的 sing-box 库（不需要本机安装 sing-box）为每个节点建一个
+outbound，每个节点的连接只路由到它自己（其余一律 reject，不会“直连成功”），再经各节点请求
+`https://www.gstatic.com/generate_204`。`--node` 只测某些节点，`--url` 换测试地址，`--timeout` 改超时（秒）。
+有节点失败时返回非 0。
+
+失败的节点会直接给出原因（例如 `quic: transport closed: connection refused`，超时则说明卡在连接节点、
+TLS 握手还是等响应）和 sing-box 对该节点的日志；`--verbose`（`-v`）对每个节点都显示三段耗时
+（连接节点 / TLS 握手 / 首字节）和日志。内嵌的 sing-box 版本由 `go.mod` 固定（只注册 trojan、hysteria2、
+anytls、snell），与服务器上容器的版本互不影响。
+
+## 输出到本地文件
+
+服务器节点、客户端订阅节点和代理节点各有一个**输出目录**，填了就会把生成的文件**额外写到本地**（留空则不写出）：
+
+| 节点 | 写出的文件 |
+|---|---|
+| 服务器 | `<目录>/config.json`（每台服务器自己填目录；两台指到同一个目录会报错） |
+| 客户端订阅 | `<目录>/<分组>.json`、`.yaml`、`.conf`，按所选格式 |
+| 代理节点 | `<目录>/<文件名>.json`、`.yaml`、`.conf`，按所选格式；内容是这个代理部署到各服务器上的客户端节点（未部署、或关了「发布到订阅」的不写）。文件名留空时用 `协议-端口`，如 `trojan-8400-9400` |
+
+- `~` 是家目录；相对路径从 `~/.config/proxygen/` 算起（不是命令的当前目录）。
+- 节点上的「写出 N 个文件」立即写出（用画布当前内容，不需要先保存）；`proxygen generate` 会写出所有有目录的节点
+  （同时仍写一份到默认的 `~/.config/proxygen/out/`；给了 `--out` 则全部写到 `--out`，不再写各节点目录）。
+- 「保存后自动写出」（默认关）：每次在网页里保存图时重新写出；图有错误时什么都不写。
+  只在网页保存时触发，用编辑器改 `graph.json` 不会触发。
+- 图有错误时不写；文件先写临时文件再改名，权限 600（里面有密码）；只写自己生成的文件，目录里其他东西不动，
+  从订阅里去掉某个格式后留下的旧文件也不会自动删除。两个节点往同一个文件写不同内容时直接报错。
+
+### 防火墙（ufw）
+
+- 22/80/443 默认放行，工具**永远不添加也不删除**它们。
+- 其余端口由图决定：需要什么端口就放行什么（`8300/tcp`、`8600/udp`……），不再需要的删掉。
+- 工具添加的规则带注释 `proxy-graph`，**只会删除自己加的规则**，手动加的规则不会动。
+  想把服务器上已有的、非工具创建的单端口规则也清掉（例如从旧配置迁移后），加 `--prune-unmanaged`
+  （端口段和 22/80/443 仍然不动；先用 `proxygen deploy --dry-run --prune-unmanaged` 看会删什么）。
+- ufw 未安装或未启用时自动跳过；`--no-firewall` 可整体关闭；`proxygen firewall` 只同步防火墙。
+
+### 连接测试
+
 `proxygen test`（或部署后自动执行）：为每个节点在本机起一个 SOCKS 入口，放进一个临时 sing-box，
 每个入口只路由到对应节点（其余一律 reject，不会“直连成功”），再用 `curl` 经各节点访问
 `https://www.gstatic.com/generate_204`。需要本机有 sing-box ≥ 1.14（`brew install sing-box`），或用
@@ -313,21 +353,46 @@ Go 里 `graph`、`configs`、`deploy` 之间的依赖只有 graph → deploy / j
 
 ## 加密分发（bundle）
 
-把 `~/.config/proxygen/out/`（`proxygen generate` 的输出）加密成一个文本，放到服务器上，客户端用带令牌的链接下载订阅，
-格式和令牌与原来的 Cloudflare worker 通用。
+在本机用 `proxygen` 改节点、生成文件、加密成一个 `bundle.txt` 并更新到服务器；服务器上的 `bundle-server` 是独立的二进制，只负责提供下载，装好后基本不用再动。
+所有设置都在 `~/.config/proxygen/`：
 
-- `AUTH_TOKEN` 加密整个文本，也是链接的第一段；`SPECIFIC_TOKEN` 按文件夹前缀（如 `server/`、`client/`）再加密该文件夹下的文件，链接里用 `?token=` 带上。
-  令牌在 `~/.config/proxygen/key.json`（权限 600）；文件不存在时按 `out/` 的一级文件夹随机生成。没有对应 `SPECIFIC_TOKEN` 的文件夹只受 `AUTH_TOKEN` 保护，会有提示。
-- 链接形如 `https://<域名>/<AUTH_TOKEN>/client/clash/<分组>.yaml?token=<SPECIFIC_TOKEN>`；令牌不对、文件不存在一律 302 到主页。
+| 文件 | 内容 |
+|---|---|
+| `bundle.json` | `host`（bundle 服务器的 ssh 别名）、`url`（对外地址，链接的开头）、`remotePath`（服务器上的文本，缺省 `/etc/proxygen/bundle.txt`）；没有任何密钥，可手改 |
+| `key.json` | `AUTH_TOKEN` 加密整个文本，也是链接的第一段；`SPECIFIC_TOKEN` 按文件夹前缀（`server/`、`client/`、`proxy/`、`configs/`）再加密该文件夹下的文件，链接里用 `?token=` 带上。文件不存在时按 `out/` 的一级文件夹随机生成（权限 600）；没有对应 `SPECIFIC_TOKEN` 的文件夹只受 `AUTH_TOKEN` 保护，会有提示 |
+| `bundle.txt` | 加密后的文本，每次打包重写 |
+| `out/` | 被打包的文件夹：`generate` 写的 `server/`、`client/`、`proxy/`，加上 `configs/`（`configs` 渲染的完整客户端配置） |
 
 ```sh
-make generate         # 先生成 out/
-make bundle-encrypt   # 打包加密成 ~/.config/proxygen/bundle.txt，并打印每个文件的链接（ARGS 传 -base / -key / -in / -out）
-make bundle-deploy    # 首次或升级 bundle-server：交叉编译、安装 systemd 单元并重启（BUNDLE_HOST、BUNDLE_ARCH）
-make bundle-push      # 把 bundle.txt 换到服务器上；bundle-server 几秒内自动重新载入，不用重启
+proxygen bundle init --host nodes --url https://nodes.example.com   # 第一次：写 bundle.json
+proxygen bundle publish        # 之后每次：生成 + 渲染配置 + 打包加密 + 上传 + 打印链接
 ```
 
-`bundle-server` 只监听 127.0.0.1（默认 `127.0.0.1:8092`），由 Caddy 提供 HTTPS（见 `deploy/bundle/`）。
+- `publish` 依次做：校验图（有错误就停）→ `generate`（含各节点自己的输出目录）→ `configs`（`configs.json` 里有节点才做，`--offline` 只用已缓存的订阅链接）→ 加密 `out/` → **确认后**用 ssh 上传（临时文件 + 改名，服务器几秒内自动重新载入）→ 打印每个文件的链接。
+  上传前要确认（`--yes` 跳过，非交互环境必须带），因为所有客户端链接会立刻拿到新内容。没有配置 `host` 时在写任何文件之前就会停下。
+- 打包的是整个 `out/`：已经删除的节点留下的旧文件也会被打包，`publish` 会列出这类文件，需要的话自己从 `out/` 里删掉。
+- 单独的步骤：`proxygen bundle pack`（只打包，打印链接）、`proxygen bundle push`（只上传现有的 `bundle.txt`）、`proxygen bundle links`（只打印链接）。`--host`、`--url`、`--remote-path` 可临时覆盖 `bundle.json`。
+- 链接形如 `https://<域名>/<AUTH_TOKEN>/client/clash/<分组>.yaml?token=<SPECIFIC_TOKEN>`；令牌不对、文件不存在一律 302 到主页。格式和令牌与原来的 Cloudflare worker 通用。
+
+服务器端（只需要装一次，交叉编译 `./cmd/bundle-server`，装上 `deploy/bundle/proxygen-bundle.service` 并重启）：`bundle-server` 只监听 127.0.0.1（默认 `127.0.0.1:8092`），由 Caddy 提供 HTTPS（见 `deploy/bundle/`）。
+更新内容用 `proxygen bundle publish`。
+
+## 备份（用 SSH 公钥加密）
+
+把无法再生成的配置（`graph.json`、`configs.json`、`key.json`、`bundle.json`）加密成**一个文件**，用你的 SSH 公钥（比如上传到 GitHub 的那把）加密：
+备份时不需要任何口令，生成的文件放哪里都行（iCloud Drive、私有 git 仓库、U 盘），只有对应的**私钥**才能解开。用的是 [age](https://age-encryption.org) 格式，已经内置，不用另外装东西。
+
+```sh
+proxygen backup init --recipient ~/.ssh/id_ed25519.pub --identity ~/.ssh/id_ed25519 --out ~/Library/Mobile\ Documents/com~apple~CloudDocs/proxygen/
+proxygen backup                       # 以后每次：写一个新的加密备份
+proxygen backup restore [--dry-run]   # 换机器或出事后：用私钥打开并放回
+```
+
+- `init` 写 `backup.json`（公钥、私钥文件路径、备份目录，都不是秘密），也可以每次用 `--recipient`、`--identity`、`--out` 指定。`--recipient` 可以是 `ssh-ed25519 AAAA…` 那一行，也可以是 `.pub` 文件的路径；支持 ed25519 和 rsa。
+- `--out` 是目录（或以 `/` 结尾）时每次生成 `proxygen-时间.age`，是文件时每次覆盖。备份是 ASCII 文本，放进 git 也方便。不存在的文件跳过。`bundle.txt` 和 `out/` 随时能重新生成，不备份。
+- `restore` 默认取 `--out` 里最新的备份（或用 `--from` 指定）。私钥有口令时在终端里问你，需要终端。解开后**先逐个校验**（图、配置、令牌、bundle 设置都要能被本工具读懂，备份里也不能带别的文件名），
+  有任何一个不能用就一个都不写；然后列出 new / same / differs，确认后（`--yes` 跳过）才写入：内容相同的不动，被替换的留一份 `<文件名>.bak`，权限 600，原子替换。
+- 私钥丢了或口令忘了，备份就打不开。私钥本身不会被备份，也不会被本工具修改。
 
 ## Snell
 

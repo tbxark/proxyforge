@@ -22,10 +22,12 @@ const usage = `Usage: proxygen [command] [options]
 Commands:
   serve      Serve the web UI (default)
   generate   Write every generated file to --out
+  backup     Keep graph.json, configs.json, key.json and bundle.json in one file encrypted to your SSH public key (see "proxygen backup help")
+  bundle     Publish the encrypted bundle: pack out/ into bundle.txt and update the bundle server (see "proxygen bundle help")
   configs    Render the client configs (templates and the canvas that fills them, in configs.json)
   deploy     Open ports in ufw, upload, check, apply and restart, prune ports, then probe the nodes
   firewall   Only sync ufw with the ports the graph needs
-  test       Probe nodes through a local sing-box (no deployment)
+  test       Probe nodes through the embedded sing-box (no deployment)
   rollback   Restore the previous version on a server
   status     Show container state on the servers
   path       Print where the configuration is kept
@@ -41,9 +43,9 @@ serve:    --addr <host:port> (default 127.0.0.1:8787)  --open
 generate: --out <dir> (default ~/.config/proxygen/out; without it, output nodes with a directory also write there)
 configs:   --only <names> (config names or node ids; default: all)  --out <dir> (default: the file's "dir", or ~/.config/proxygen/out/configs)
           --offline (use the links as last fetched, no network)  --stdout
-deploy:   --dry-run  --yes  --no-test  --no-firewall  --prune-unmanaged  --singbox <bin>  --url <url>
+deploy:   --dry-run  --yes  --no-test  --no-firewall  --prune-unmanaged  --url <url>
 firewall: --dry-run  --yes  --prune-unmanaged
-test:     --node <names>  --url <url>  --timeout <s>  --singbox <bin>
+test:     --node <names>  --url <url>  --timeout <s>  --verbose (log and timings of every node)
 rollback: --yes`
 
 func main() {
@@ -74,11 +76,11 @@ func run(ctx context.Context, args []string) int {
 }
 
 type options struct {
-	graph, out, server, node, url, singbox, addr string
+	graph, out, server, node, url, addr          string
 	configs, only                                string
 	timeout                                      int
 	yes, dryRun, noTest, noFirewall, prune, open bool
-	stdout, offline                              bool
+	stdout, offline, verbose                     bool
 }
 
 func parseFlags(command string, args []string) (*options, error) {
@@ -91,12 +93,13 @@ func parseFlags(command string, args []string) (*options, error) {
 	fs.StringVar(&o.server, "server", "", "")
 	fs.StringVar(&o.node, "node", "", "")
 	fs.StringVar(&o.url, "url", "", "")
-	fs.StringVar(&o.singbox, "singbox", "", "")
 	fs.StringVar(&o.addr, "addr", "127.0.0.1:8787", "")
 	fs.StringVar(&o.configs, "configs", "", "")
 	fs.StringVar(&o.only, "only", "", "")
 	fs.BoolVar(&o.stdout, "stdout", false, "")
 	fs.BoolVar(&o.offline, "offline", false, "")
+	fs.BoolVar(&o.verbose, "verbose", false, "")
+	fs.BoolVar(&o.verbose, "v", false, "")
 	fs.IntVar(&o.timeout, "timeout", 10, "")
 	fs.BoolVar(&o.yes, "yes", false, "")
 	fs.BoolVar(&o.yes, "y", false, "")
@@ -115,6 +118,12 @@ func parseFlags(command string, args []string) (*options, error) {
 }
 
 func dispatch(ctx context.Context, command string, args []string) error {
+	switch command { // these have commands of their own
+	case "bundle":
+		return bundleCommand(ctx, args)
+	case "backup":
+		return backupCommand(ctx, args)
+	}
 	switch command {
 	case "serve", "generate", "configs", "deploy", "firewall", "test", "rollback", "status", "path":
 	default:
@@ -164,7 +173,7 @@ func dispatch(ctx context.Context, command string, args []string) error {
 	case "generate":
 		return generate(result, graphPath, home, o)
 	case "test":
-		return probe(ctx, result, servers, o)
+		return probeCommand(ctx, result, servers, o)
 	case "status":
 		return status(ctx, result, servers)
 	default:

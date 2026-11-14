@@ -98,15 +98,11 @@ export function useSync() {
   // Writing is serialised: a second save started while one is in flight would carry the old revision and be refused as a
   // conflict, so it waits and then saves whatever the canvas holds by then.
   const inflight = useRef(false);
-  const again = useRef(false);
   const blocked = backend.kind !== 'file' || sync === 'invalid' || sync === 'conflict';
   const persist = async (): Promise<SaveResult | undefined> => {
     const text = snapshot();
     if (text === synced.current) return { kind: 'saved', revision: revision.current };
-    if (inflight.current) {
-      again.current = true;
-      return undefined;
-    }
+    if (inflight.current) return undefined; // the follow-up below picks up whatever the canvas holds once this write ends
     inflight.current = true;
     setSync('saving');
     const result = await saveFile(JSON.parse(text) as Graph, revision.current, emptyOnPurpose.current);
@@ -115,16 +111,15 @@ export function useSync() {
     if (result.kind === 'saved') {
       revision.current = result.revision;
       synced.current = text;
-      setSync(snapshot() === text ? 'saved' : 'saving');
       if (result.writeError) toast.error(`Failed to write files: ${result.writeError}`);
+      // The canvas moved on during the write. The edit effect may not re-run for that (e.g. it was reverted to the
+      // previously saved state mid-flight), so follow up here rather than waiting on it, or "Saving…" would stick.
+      if (snapshot() === text) setSync('saved');
+      else void persist();
     } else if (result.kind === 'conflict') setSync('conflict');
     else {
       setSync('error');
       setDetail(result.error);
-    }
-    if (again.current) {
-      again.current = false;
-      if (result.kind === 'saved') void persist();
     }
     return result;
   };
@@ -133,7 +128,12 @@ export function useSync() {
 
   // File mode: write through to disk after a short pause, but never over a file that is invalid or was changed underneath us.
   useEffect(() => {
-    if (blocked || json === synced.current) return;
+    if (blocked) return;
+    if (json === synced.current) {
+      // Edited and then reverted before the write started: nothing is pending any more.
+      if (!inflight.current) setSync('saved');
+      return;
+    }
     setSync('saving');
     const timer = setTimeout(() => void latestPersist.current(), 400);
     return () => clearTimeout(timer);

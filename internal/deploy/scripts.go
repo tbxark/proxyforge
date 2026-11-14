@@ -90,3 +90,20 @@ func RollbackScript(t DeployTarget) string {
 		fmt.Sprintf("docker restart %s >/dev/null", Shq(t.Container)),
 	)
 }
+
+// PushFileScript reads a file from stdin and puts it at remotePath in one rename, readable by everyone (the text is
+// encrypted, and the server that reads it runs as another user). The directory must already exist; the old file is
+// never half-replaced.
+func PushFileScript(remotePath string) string {
+	dir := dirnameOf(remotePath)
+	tmp := remotePath + ".tmp"
+	return lines(
+		"set -eu",
+		"umask 022",
+		fmt.Sprintf(`[ -d %s ] || { printf '%%s\n' %s >&2; exit 1; }`, Shq(dir), Shq("directory does not exist: "+dir)),
+		fmt.Sprintf("trap 'rm -f %s' EXIT", Shq(tmp)),
+		"cat > "+Shq(tmp),
+		"chmod 0644 "+Shq(tmp),
+		fmt.Sprintf("mv -f %s %s", Shq(tmp), Shq(remotePath)),
+	)
+}

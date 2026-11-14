@@ -1,4 +1,4 @@
-import type { JobEvent } from './types.ts';
+import type { JobEvent, ProbeSummary } from './types.ts';
 
 export type Status = 'pending' | 'running' | 'ok' | 'failed' | 'skipped';
 
@@ -21,7 +21,7 @@ export interface ServerView {
 export interface JobView {
   kind?: string;
   servers: ServerView[];
-  probe?: { status: Status; detail?: string; results: Array<{ name: string; server: string; endpoint: string; ok: boolean; ms: number; error: string }> };
+  probe?: { status: Status; detail?: string; results: ProbeSummary[] };
   done?: { ok: boolean; summary: string };
 }
 

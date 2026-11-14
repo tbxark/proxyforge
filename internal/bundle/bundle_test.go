@@ -287,3 +287,50 @@ func TestUnpackerDecryptsTheOuterLayerOncePerBundle(t *testing.T) {
 		t.Errorf("a new bundle text must be opened again: %v, %v", entries, err)
 	}
 }
+
+func TestSettingsRoundTripAndValidation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bundle.json")
+	if got, err := ReadSettings(path); err != nil || got != (Settings{}) {
+		t.Fatalf("a missing file is empty settings: %+v, %v", got, err)
+	}
+	want := Settings{Host: "nodes", URL: "https://nodes.example.com", RemotePath: "/srv/bundle.txt"}
+	if err := WriteSettings(path, want); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ReadSettings(path); err != nil || got != want {
+		t.Fatalf("read %+v, %v", got, err)
+	}
+	for name, bad := range map[string]Settings{
+		"option-like host":   {Host: "-oProxyCommand=x"},
+		"relative path":      {RemotePath: "bundle.txt"},
+		"directory path":     {RemotePath: "/etc/proxygen/"},
+		"newline in path":    {RemotePath: "/etc/a\nb"},
+		"url without scheme": {URL: "nodes.example.com"},
+	} {
+		if bad.Validate() == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+	if (Settings{}).Remote() != DefaultRemotePath {
+		t.Error("the default remote path")
+	}
+}
+
+func TestBuildPacksTheFolderWithTheKeysOfKeyJson(t *testing.T) {
+	dir := writeTree(t, map[string]string{"server/us/config.json": "cfg", "client/a.txt": "sub"})
+	keyPath := filepath.Join(t.TempDir(), "key.json")
+	out := filepath.Join(t.TempDir(), "bundle.txt")
+	built, err := Build(dir, keyPath, out)
+	if err != nil || !built.KeyCreated || len(built.Files) != 2 || len(built.Missing) != 0 {
+		t.Fatalf("built %+v, %v", built, err)
+	}
+	text, _ := os.ReadFile(out)
+	entries, err := Unpack(string(text), built.Key.AuthToken)
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("entries %v, %v", entries, err)
+	}
+	again, err := Build(dir, keyPath, out)
+	if err != nil || again.KeyCreated || again.Key.AuthToken != built.Key.AuthToken {
+		t.Fatalf("the second run must reuse key.json: %+v, %v", again, err)
+	}
+}

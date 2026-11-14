@@ -9,6 +9,7 @@ import (
 
 	"github.com/tbxark/proxy/internal/deploy"
 	"github.com/tbxark/proxy/internal/graph"
+	"github.com/tbxark/proxy/internal/probe"
 )
 
 // The deploy / rollback / firewall workflows, shared by the CLI and the web server. They never print: they emit
@@ -60,6 +61,12 @@ type ProbeSummary struct {
 	OK       bool   `json:"ok"`
 	MS       int64  `json:"ms"`
 	Error    string `json:"error"`
+	// The time spent connecting to the node (including its own handshake), in the TLS handshake with the target
+	// through it, and waiting for the first byte; and what sing-box logged about the node.
+	ConnectMS   int64    `json:"connectMs,omitempty"`
+	TLSMS       int64    `json:"tlsMs,omitempty"`
+	FirstByteMS int64    `json:"firstByteMs,omitempty"`
+	Log         []string `json:"log,omitempty"`
 }
 
 type PlanServer struct {
@@ -91,11 +98,11 @@ type JobEvent struct {
 	Summary string         `json:"summary,omitempty"`
 }
 
-// Deps is how jobs reach the outside world; real ssh and the local sing-box by default, replaced in tests.
+// Deps is how jobs reach the outside world; real ssh and the embedded sing-box by default, replaced in tests.
 type Deps struct {
 	RemoteFor func(ssh string) Remote
-	// Probe tests nodes through a local sing-box; it fails when sing-box is not available.
-	Probe          func(ctx context.Context, nodes []graph.ClientNode) ([]ProbeResult, error)
+	// Probe tests nodes through the embedded sing-box.
+	Probe          func(ctx context.Context, nodes []graph.ClientNode) ([]probe.Result, error)
 	SettleSeconds  float64
 	ObserveSeconds float64
 }
@@ -279,7 +286,8 @@ func RunOperation(ctx context.Context, kind JobKind, result *graph.CompileResult
 			summary := make([]ProbeSummary, len(results))
 			failed := 0
 			for i, r := range results {
-				summary[i] = ProbeSummary{Name: r.Node.Name, Server: r.Node.ServerName, Endpoint: fmt.Sprintf("%s:%d", r.Node.Host, r.Node.Port), OK: r.OK, MS: r.MS, Error: r.Error}
+				summary[i] = ProbeSummary{Name: r.Node.Name, Server: r.Node.ServerName, Endpoint: fmt.Sprintf("%s:%d", r.Node.Host, r.Node.Port), OK: r.OK, MS: r.MS, Error: r.Error,
+					ConnectMS: r.ConnectMS, TLSMS: r.TLSMS, FirstByteMS: r.FirstByteMS, Log: r.Log}
 				if !r.OK {
 					failed++
 				}
