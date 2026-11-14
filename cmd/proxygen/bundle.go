@@ -233,6 +233,24 @@ func pushText(ctx context.Context, text string, settings bundle.Settings, yes bo
 		return err
 	}
 	fmt.Printf("uploaded to %s:%s; bundle-server reloads it within a few seconds\n", settings.Host, remote)
+	return runAfterUpdate(ctx, settings.AfterUpdate)
+}
+
+// runAfterUpdate runs the afterUpdate commands of bundle.json with sh, in order, once the upload has succeeded. A failure
+// stops the list and is reported as an error, but the bundle is already on the server by then.
+func runAfterUpdate(ctx context.Context, commands []string) error {
+	for _, command := range commands {
+		fmt.Printf("running afterUpdate: %s\n", command)
+		result, err := ops.Run(ctx, nil, "", "sh", "-c", command)
+		if err != nil {
+			return fmt.Errorf("afterUpdate %q: %w (the bundle was already uploaded)", command, err)
+		}
+		fmt.Print(result.Stdout)
+		fmt.Fprint(os.Stderr, result.Stderr)
+		if result.Code != 0 {
+			return fmt.Errorf("afterUpdate %q exited with status %d (the bundle was already uploaded)", command, result.Code)
+		}
+	}
 	return nil
 }
 

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -290,14 +291,15 @@ func TestUnpackerDecryptsTheOuterLayerOncePerBundle(t *testing.T) {
 
 func TestSettingsRoundTripAndValidation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "bundle.json")
-	if got, err := ReadSettings(path); err != nil || got != (Settings{}) {
+	if got, err := ReadSettings(path); err != nil || !reflect.DeepEqual(got, Settings{}) {
 		t.Fatalf("a missing file is empty settings: %+v, %v", got, err)
 	}
-	want := Settings{Host: "nodes", URL: "https://nodes.example.com", RemotePath: "/srv/bundle.txt"}
+	want := Settings{Host: "nodes", URL: "https://nodes.example.com", RemotePath: "/srv/bundle.txt",
+		AfterUpdate: []string{"surge-cli external-resource update abc", "echo done"}}
 	if err := WriteSettings(path, want); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := ReadSettings(path); err != nil || got != want {
+	if got, err := ReadSettings(path); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("read %+v, %v", got, err)
 	}
 	for name, bad := range map[string]Settings{
@@ -306,6 +308,7 @@ func TestSettingsRoundTripAndValidation(t *testing.T) {
 		"directory path":     {RemotePath: "/etc/proxygen/"},
 		"newline in path":    {RemotePath: "/etc/a\nb"},
 		"url without scheme": {URL: "nodes.example.com"},
+		"blank hook":         {AfterUpdate: []string{"echo a", "  "}},
 	} {
 		if bad.Validate() == nil {
 			t.Errorf("%s accepted", name)

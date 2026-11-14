@@ -26,6 +26,9 @@ type Settings struct {
 	URL string `json:"url,omitempty"`
 	// RemotePath is the text file bundle-server reloads; empty means DefaultRemotePath.
 	RemotePath string `json:"remotePath,omitempty"`
+	// AfterUpdate are shell commands that run on this machine, in order, after the new bundle is on the server (for
+	// example, to refresh an external resource in Surge). The first failure stops the list.
+	AfterUpdate []string `json:"afterUpdate,omitempty"`
 }
 
 // ReadSettings loads bundle.json; a missing file is empty settings.
@@ -80,6 +83,11 @@ func (s Settings) Validate() error {
 	if s.URL != "" {
 		if u, err := url.Parse(s.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			return fmt.Errorf("url %q must be an http(s) address", s.URL)
+		}
+	}
+	for i, command := range s.AfterUpdate {
+		if strings.TrimSpace(command) == "" {
+			return fmt.Errorf("afterUpdate[%d] is empty", i)
 		}
 	}
 	return nil

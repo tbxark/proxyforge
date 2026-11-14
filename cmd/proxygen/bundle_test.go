@@ -174,6 +174,58 @@ func TestBundlePublishIncludesTheRenderedConfigs(t *testing.T) {
 	}
 }
 
+func TestAfterUpdateRunsOnlyAfterTheBundleIsUploaded(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("no sh")
+	}
+	dir := home(t)
+	remote := filepath.Join(t.TempDir(), "bundle.txt")
+	marker := filepath.Join(t.TempDir(), "marker")
+	bundleRemote = func(string) ops.Remote { return ops.Local(nil) }
+	t.Cleanup(func() { bundleRemote = ops.SSH })
+	if err := store.Write(store.GraphPath(dir), graph.Sample()); err != nil {
+		t.Fatal(err)
+	}
+	settings := bundle.Settings{Host: "local", URL: "https://nodes.example.com", RemotePath: remote,
+		AfterUpdate: []string{"echo first >> " + marker, "echo second >> " + marker}}
+	if err := bundle.WriteSettings(store.BundleSettingsPath(dir), settings); err != nil {
+		t.Fatal(err)
+	}
+
+	// Refused confirmation means no upload, so the hook must not run either.
+	if run(context.Background(), []string{"bundle", "publish"}) == 0 {
+		t.Fatal("publish needs a confirmation or --yes")
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("the hook ran without an upload")
+	}
+
+	if code := run(context.Background(), []string{"bundle", "publish", "--yes"}); code != 0 {
+		t.Fatalf("publish: %d", code)
+	}
+	if got, err := os.ReadFile(marker); err != nil || string(got) != "first\nsecond\n" {
+		t.Fatalf("the hooks did not run once, in order: %q, %v", got, err)
+	}
+
+	// A failing hook is an error, but the bundle stays uploaded.
+	settings.AfterUpdate = []string{"exit 3", "echo never >> " + marker}
+	if err := bundle.WriteSettings(store.BundleSettingsPath(dir), settings); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(remote); err != nil {
+		t.Fatal(err)
+	}
+	if run(context.Background(), []string{"bundle", "push", "--yes"}) == 0 {
+		t.Fatal("a failing hook must make the command fail")
+	}
+	if _, err := os.Stat(remote); err != nil {
+		t.Error("the bundle was not uploaded before the hook ran")
+	}
+	if got, _ := os.ReadFile(marker); strings.Contains(string(got), "never") {
+		t.Error("a command after a failing one ran")
+	}
+}
+
 func TestLeftoversAreThePackedFilesThisRunDidNotGenerate(t *testing.T) {
 	result := &graph.CompileResult{Files: []graph.GeneratedFile{{Path: "client/a.yaml"}, {Path: "server/us/config.json"}}}
 	got := leftovers([]string{"client/a.yaml", "client/old.yaml", "configs/x.conf", "server/us/config.json", "server/gone/config.json"}, result)
