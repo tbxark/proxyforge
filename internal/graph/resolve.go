@@ -2,6 +2,7 @@ package graph
 
 import (
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -71,11 +72,25 @@ type NodeServers struct {
 	Servers []*ResolvedServer
 }
 
-// SubscriptionSource is one server feeding a subscription. Exits is nil when the server contributes all its nodes,
-// otherwise only the nodes using one of those exits (a server reached through a split).
+// SubscriptionSource is one server feeding a subscription. All is true when the server is wired straight to it;
+// otherwise only the client nodes that fall into one of the Picks (the outputs of a split) are published.
 type SubscriptionSource struct {
 	Server *ResolvedServer
-	Exits  map[string]bool
+	All    bool
+	Picks  []Pick
+}
+
+// includes says whether the subscription takes one endpoint of a proxy.
+func (s SubscriptionSource) includes(proxy *DeployedProxy, endpoint *Endpoint) bool {
+	if s.All {
+		return true
+	}
+	for _, pick := range s.Picks {
+		if pick.matches(proxy, endpoint) {
+			return true
+		}
+	}
+	return false
 }
 
 type Resolved struct {
@@ -95,7 +110,7 @@ var (
 	placeholder = regexp.MustCompile(`\{(\w+)\}`)
 )
 
-var titles = map[string]string{"trojan": "Trojan", "hysteria2": "Hysteria2", "anytls": "AnyTLS", "snell": "Snell", "mixed": "Mixed", "socks": "SOCKS5"}
+var titles = map[string]string{"trojan": "Trojan", "hysteria2": "Hysteria2", "anytls": "AnyTLS", "snell": "Snell", "vless": "VLESS", "vmess": "VMess", "shadowsocks": "Shadowsocks", "tuic": "TUIC", "mixed": "Mixed", "socks": "SOCKS5"}
 
 func title(protocol string) string {
 	if t, ok := titles[protocol]; ok {
@@ -107,9 +122,9 @@ func title(protocol string) string {
 // TransportsOf lists what a protocol listens on.
 func TransportsOf(protocol string) []string {
 	switch protocol {
-	case "hysteria2":
+	case "hysteria2", "tuic":
 		return []string{"udp"}
-	case "snell", "mixed", "socks":
+	case "snell", "shadowsocks", "mixed", "socks":
 		return []string{"tcp", "udp"}
 	}
 	return []string{"tcp"}
@@ -155,11 +170,11 @@ func HostName(rule, base, protocol string, port int) string {
 func IsLocal(protocol string) bool { return protocol == "mixed" || protocol == "socks" }
 
 func isTLS(protocol string) bool {
-	return protocol == "trojan" || protocol == "hysteria2" || protocol == "anytls"
+	return slices.Contains([]string{"trojan", "hysteria2", "anytls", "vless", "vmess", "tuic"}, protocol)
 }
 
 // connectionPoints are the handles each kind of node has (the web UI's HANDLE_TONES lists the same ones): a wire that
-// names any other handle goes nowhere. The outputs of a split node are `exit:` plus an exit key.
+// names any other handle goes nowhere. The outputs of a split node depend on its mode (see splitKey).
 var connectionPoints = map[Kind]struct{ in, out []string }{
 	KindProxy:        {out: []string{"deploy", "egress"}},
 	KindServer:       {in: []string{"in", "member"}, out: []string{"nodes"}},
@@ -172,13 +187,14 @@ var connectionPoints = map[Kind]struct{ in, out []string }{
 	KindSubscription: {in: []string{"in"}},
 }
 
-func hasConnectionPoint(kind Kind, output bool, handle string) bool {
-	points := connectionPoints[kind]
+func hasConnectionPoint(node *Node, output bool, handle string) bool {
+	if node.Type == KindSplit && output {
+		_, ok := splitKey(node, handle)
+		return ok
+	}
+	points := connectionPoints[node.Type]
 	if !output {
 		return slices.Contains(points.in, handle)
-	}
-	if kind == KindSplit {
-		return strings.HasPrefix(handle, ExitPrefix)
 	}
 	return slices.Contains(points.out, handle)
 }
@@ -198,10 +214,10 @@ func Resolve(g *Graph) *Resolved {
 	}
 	// A hand-edited file can name a connection point that does not exist; such a wire is ignored, so say so.
 	for _, e := range g.Edges {
-		if from := byID[e.Source]; from != nil && !hasConnectionPoint(from.Type, true, e.SourceHandle) {
+		if from := byID[e.Source]; from != nil && !hasConnectionPoint(from, true, e.SourceHandle) {
 			warn(from.ID, "A wire leaves this %s from %q, which is not one of its outputs; it is ignored", from.Type, e.SourceHandle)
 		}
-		if to := byID[e.Target]; to != nil && !hasConnectionPoint(to.Type, false, e.TargetHandle) {
+		if to := byID[e.Target]; to != nil && !hasConnectionPoint(to, false, e.TargetHandle) {
 			warn(to.ID, "A wire enters this %s at %q, which is not one of its inputs; it is ignored", to.Type, e.TargetHandle)
 		}
 	}
@@ -319,16 +335,28 @@ func Resolve(g *Graph) *Resolved {
 			if (data.Username == "") != (data.Password == "") {
 				fail(node.ID, "%s: set both username and password, or neither", label)
 			}
-		} else if data.Password == "" {
-			what := "password"
-			if data.Protocol == "snell" {
-				what = "PSK"
+		} else {
+			if usesUUID(data.Protocol) && !uuidPattern.MatchString(data.UUID) {
+				fail(node.ID, "%s: the UUID must look like 123e4567-e89b-42d3-a456-426614174000 (the button next to it makes one)", label)
 			}
-			fail(node.ID, "%s: %s is required", label, what)
+			if takesPassword(data.Protocol) && data.Password == "" {
+				what := "password"
+				if data.Protocol == "snell" {
+					what = "PSK"
+				}
+				fail(node.ID, "%s: %s is required", label, what)
+			}
 		}
 		// Snell v6 requires a PSK of 12 to 255 bytes.
 		if data.Protocol == "snell" && data.Password != "" && (len(data.Password) < 12 || len(data.Password) > 255) {
 			fail(node.ID, "%s: the PSK must be 12 to 255 bytes", label)
+		}
+		if data.Protocol == "shadowsocks" {
+			if _, ok := shadowsocksKeyLength[data.Method]; !ok {
+				fail(node.ID, "%s: pick a cipher (%s)", label, strings.Join(shadowsocksMethods, ", "))
+			} else if msg := shadowsocksKeyError(data.Method, data.Password); msg != "" && data.Password != "" {
+				fail(node.ID, "%s: %s", label, msg)
+			}
 		}
 
 		// A wire may go straight to its target or through a deploy set / exit set, which passes it on (see HubData).
@@ -504,6 +532,29 @@ func Resolve(g *Graph) *Resolved {
 
 	groupServers := map[string][]*ResolvedServer{}
 	for _, node := range of(KindSplit) {
+		splitter := node.Split().splitter()
+		if !slices.Contains(splitModes, splitter.Mode) {
+			fail(node.ID, "Unknown split mode %q", splitter.Mode)
+		}
+		if isRuleMode(splitter.Mode) {
+			seen := map[string]bool{}
+			for _, rule := range splitter.Rules {
+				_, badPattern := path.Match(rule, "")
+				_, _, validPort := parsePortRule(rule)
+				switch {
+				case splitter.Mode == SplitPort && !validPort:
+					fail(node.ID, "%q is not a port or a port range (e.g. 443 or 8000-8999)", rule)
+				case splitter.Mode == SplitName && (rule == "" || badPattern != nil):
+					fail(node.ID, "%q is not a name pattern (use * and ?, e.g. HK-*)", rule)
+				case seen[rule]:
+					fail(node.ID, "Rule %q is listed twice", rule)
+				}
+				seen[rule] = true
+			}
+			if len(splitter.Rules) == 0 {
+				warn(node.ID, "Add a rule: until then every node goes to Other")
+			}
+		}
 		wired := map[*ResolvedServer]bool{}
 		for _, e := range edgesTo(node.ID, "in") {
 			if server := serverByNode[e.Source]; server != nil {
@@ -553,12 +604,12 @@ func Resolve(g *Graph) *Resolved {
 		if len(data.Protocols) == 0 {
 			fail(node.ID, "Pick at least one protocol")
 		}
-		// A server wired directly contributes everything; through a split, only what uses the wired exit. Both can be mixed.
+		// A server wired directly contributes everything; through a split, only what falls into the wired output. Both can be mixed.
 		type contribution struct {
-			all  bool
-			keys map[string]bool
+			all   bool
+			picks []Pick
 		}
-		exitsOf := map[*ResolvedServer]*contribution{}
+		contributions := map[*ResolvedServer]*contribution{}
 		for _, e := range edgesTo(node.ID, "in") {
 			source := byID[e.Source]
 			if source == nil {
@@ -566,37 +617,35 @@ func Resolve(g *Graph) *Resolved {
 			}
 			if source.Type == KindServer {
 				if server := serverByNode[source.ID]; server != nil {
-					exitsOf[server] = &contribution{all: true}
+					contributions[server] = &contribution{all: true}
 				}
-			} else if source.Type == KindSplit && strings.HasPrefix(e.SourceHandle, ExitPrefix) {
-				key := strings.TrimPrefix(e.SourceHandle, ExitPrefix)
+			} else if source.Type == KindSplit {
+				key, ok := splitKey(source, e.SourceHandle)
+				if !ok {
+					continue // reported above: the wire names an output the split does not have
+				}
 				for _, server := range groupServers[source.ID] {
-					current := exitsOf[server]
-					if current != nil && current.all {
-						continue // already contributes everything
-					}
+					current := contributions[server]
 					if current == nil {
-						current = &contribution{keys: map[string]bool{}}
-						exitsOf[server] = current
+						current = &contribution{}
+						contributions[server] = current
 					}
-					current.keys[key] = true
+					if !current.all {
+						current.picks = append(current.picks, Pick{Splitter: source.Split().splitter(), Key: key})
+					}
 				}
 			}
 		}
 		// Keep canvas order so the output is stable regardless of the order the wires were drawn in.
 		sources := []SubscriptionSource{}
 		for _, server := range r.Servers {
-			if c := exitsOf[server]; c != nil {
-				source := SubscriptionSource{Server: server}
-				if !c.all {
-					source.Exits = c.keys
-				}
-				sources = append(sources, source)
+			if c := contributions[server]; c != nil {
+				sources = append(sources, SubscriptionSource{Server: server, All: c.all, Picks: c.picks})
 			}
 		}
 		r.SubscriptionSources[node.ID] = sources
 		wired := len(edgesTo(node.ID, "in"))
-		if len(exitsOf) == 0 && len(data.Extra) == 0 {
+		if len(contributions) == 0 && len(data.Extra) == 0 {
 			if wired == 0 {
 				warn(node.ID, "Connect the servers (or a group) whose nodes this subscription should contain")
 			} else {

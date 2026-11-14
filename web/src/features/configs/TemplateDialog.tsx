@@ -89,7 +89,7 @@ function Editor({ template }: { template: Template }) {
       <div className="flex min-h-72 flex-1 flex-col gap-1.5">
         <Label>Body</Label>
         <Textarea className="min-h-0 flex-1 resize-none whitespace-pre" spellCheck={false} wrap="off" value={template.body} onChange={e => updateTemplate(template.name, { body: e.target.value })} />
-        <p className="text-[10px] leading-relaxed text-muted-foreground">
+        <p className="text-[11px] leading-relaxed text-muted-foreground">
           Go text/template; get a slot with <code>{'{{ .Slots.name }}'}</code>. Text slots are strings; rules slots have <code>.Clash</code>, <code>.Surge</code>, <code>.SingboxRules</code>, <code>.SingboxRuleSet</code>;
           link slots have <code>.URL</code>; sing-box and Surge links are fetched, plus <code>.Names</code> (node names). sing-box has <code>.Outbounds</code>; Surge has <code>.Lines</code> and <code>.Text</code> (<code>[Proxy]</code> lines). Functions: <code>json</code> <code>indent n</code> <code>list</code> <code>concat</code> <code>join</code>.
         </p>
@@ -97,7 +97,7 @@ function Editor({ template }: { template: Template }) {
       <div className="flex flex-col gap-2">
         <div className="flex items-center gap-2">
           <Label>Slots</Label>
-          <span className="text-[10px] text-muted-foreground">Filled by wires; unwired slots use the default (a link's default is its address)</span>
+          <span className="text-[11px] text-muted-foreground">Filled by wires; unwired slots use the default (a link's default is its address)</span>
           <div className="flex-1" />
           <Button size="xs" variant="outline" onClick={() => addSlot(template.name)}><Plus />Add slot</Button>
         </div>

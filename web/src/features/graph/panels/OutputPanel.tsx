@@ -78,9 +78,9 @@ export function FilesPanel() {
             <Button variant="secondary" size="sm" onClick={() => downloadBlob('proxy-config.zip', createZip(result.files), 'application/zip')}>
               <Download />Download all (zip)
             </Button>
-            {result.writes.length === 0 && <span className="text-[10px] text-muted-foreground">To write to different directories per node, set “Output directory” on a server, subscription or proxy node.</span>}
+            {result.writes.length === 0 && <span className="text-[11px] text-muted-foreground">To write to different directories per node, set “Output directory” on a server, subscription or proxy node.</span>}
           </div>
-          <p className="text-[10px] text-muted-foreground">Deploy from the Deploy tab: each server has its own button. Use “Preview” first to see differences from the live config.</p>
+          <p className="text-[11px] text-muted-foreground">Deploy from the Deploy tab: each server has its own button. Use “Preview” first to see differences from the live config.</p>
         </>
       )}
     </div>
@@ -117,7 +117,7 @@ export function IssuesPanel() {
                     {issue.level === 'error' ? <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-red-400" /> : <Info className="mt-0.5 size-3.5 shrink-0 text-amber-400" />}
                     <span className="min-w-0">
                       <span className="block text-foreground">{issue.message}</span>
-                      {issue.nodeId && <span className="block text-[10px] text-muted-foreground">{nodeTitle(issue.nodeId)}</span>}
+                      {issue.nodeId && <span className="block text-[11px] text-muted-foreground">{nodeTitle(issue.nodeId)}</span>}
                     </span>
                   </button>
                 </li>

@@ -1,6 +1,8 @@
 // The shapes the Go backend sends over /api (see internal/graph and internal/ops).
 
-export type Protocol = 'trojan' | 'hysteria2' | 'anytls' | 'snell';
+import type { ClientProtocol, SplitMode } from './graph.ts';
+
+export type Protocol = ClientProtocol;
 
 export interface Issue {
   level: 'error' | 'warning';
@@ -55,7 +57,8 @@ export interface CompileResult {
   deployments: Deployment[];
   publicPorts: Array<{ server: string; ports: string[] }>;
   relays: Array<{ nodeId: string; members: Array<{ server: string; nodes: number }> }>;
-  groups: Array<{ nodeId: string; exits: Array<{ key: string; nodes: number }> }>;
+  /** What each split node's outputs hold: the handle to wire, a label, and the client nodes that fall into it. */
+  groups: Array<{ nodeId: string; mode: SplitMode; outputs: Array<{ key: string; handle: string; label: string; nodes: number; names: string[] }> }>;
   /** Files that output nodes with a directory also put on disk. */
   writes: Array<{ nodeId: string; dir: string; name: string; source: string }>;
 }

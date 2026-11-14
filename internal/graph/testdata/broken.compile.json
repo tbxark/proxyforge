@@ -261,24 +261,44 @@
   "groups": [
     {
       "nodeId": "split-28",
-      "exits": [
+      "mode": "exit",
+      "outputs": [
         {
           "key": "direct",
-          "nodes": 4
+          "handle": "exit:direct",
+          "label": "Direct",
+          "nodes": 4,
+          "names": [
+            "A-AnyTLS-8300",
+            "A-Snell-8300",
+            "A-Trojan-443",
+            "A-Trojan-443"
+          ]
         },
         {
           "key": "warp:warp-17",
-          "nodes": 1
+          "handle": "exit:warp:warp-17",
+          "label": "WARP",
+          "nodes": 1,
+          "names": [
+            "A-WARP-Hysteria2-8300"
+          ]
         },
         {
           "key": "warp:warp-16",
-          "nodes": 1
+          "handle": "exit:warp:warp-16",
+          "label": "WARP",
+          "nodes": 1,
+          "names": [
+            "A-WARP-Trojan-9000"
+          ]
         }
       ]
     },
     {
       "nodeId": "split-29",
-      "exits": []
+      "mode": "exit",
+      "outputs": []
     }
   ],
   "writes": []

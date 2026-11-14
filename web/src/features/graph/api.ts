@@ -46,6 +46,14 @@ export async function writeFiles(graph: Graph, nodeIds: string[]): Promise<Write
   return body;
 }
 
+/** A random credential from the backend: a UUID (`uuid`), or a key for a shadowsocks cipher (the cipher's name). */
+export async function secret(kind: string): Promise<string> {
+  const response = await fetch(`/api/secret?kind=${encodeURIComponent(kind)}`);
+  const body = await response.json() as { value?: string; error?: string };
+  if (!response.ok || body.value === undefined) throw new Error(body.error ?? `HTTP ${response.status}`);
+  return body.value;
+}
+
 export async function fetchSample(): Promise<Graph> {
   const response = await fetch('/api/sample');
   if (!response.ok) throw new Error(`HTTP ${response.status}`);

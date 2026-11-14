@@ -66,7 +66,7 @@ function Row({ item, close, depth }: { item: MenuItem; close: () => void; depth:
       >
         <span className="flex size-3.5 items-center justify-center text-muted-foreground">{item.checked ? '✓' : item.icon}</span>
         <span className="flex-1 whitespace-nowrap">{item.label}</span>
-        {item.hint && <span className="pl-4 text-[10px] text-muted-foreground">{item.hint}</span>}
+        {item.hint && <span className="pl-4 text-[11px] text-muted-foreground">{item.hint}</span>}
         {hasChildren && <ChevronRight className="text-muted-foreground" />}
       </button>
       {hasChildren && open && (
@@ -113,7 +113,7 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () =>
 
   return (
     <div ref={ref} role="menu" className="fixed z-50 min-w-48 rounded-xl border bg-popover/95 p-1 shadow-2xl backdrop-blur-xl" style={{ left: place.x, top: place.y }} onContextMenu={event => event.preventDefault()}>
-      {menu.title && <div className="px-2.5 py-1 text-[10px] font-medium text-muted-foreground">{menu.title}</div>}
+      {menu.title && <div className="px-2.5 py-1 text-[11px] font-medium text-muted-foreground">{menu.title}</div>}
       <Items sections={menu.sections} close={onClose} depth={0} />
     </div>
   );

@@ -43,16 +43,6 @@ type RelayInfo struct {
 	Members []RelayMemberCount `json:"members"`
 }
 
-type ExitCount struct {
-	Key   string `json:"key"`
-	Nodes int    `json:"nodes"`
-}
-
-type SplitInfo struct {
-	NodeID string      `json:"nodeId"`
-	Exits  []ExitCount `json:"exits"`
-}
-
 // FileWrite says that a generated file is also written to disk: `Name` inside the directory `Dir` of a server or subscription
 // (the directory as typed; the writer expands it). `Source` is the path of the file in CompileResult.Files.
 type FileWrite struct {
@@ -73,7 +63,7 @@ type CompileResult struct {
 	PublicPorts []ServerPorts `json:"publicPorts"`
 	// Relays says how many nodes each member server contributes to each exit group.
 	Relays []RelayInfo `json:"relays"`
-	// Groups says how many nodes use each exit of each split node (key as in the node's `exit:<key>` outputs).
+	// Groups previews each split node: the outputs (handles) and the client nodes that fall into each.
 	Groups []SplitInfo `json:"groups"`
 	// Writes lists the files to put on disk for output nodes that have a directory.
 	Writes []FileWrite `json:"writes"`
@@ -90,28 +80,43 @@ type SubscriptionOutput struct {
 
 func (r *CompileResult) HasErrors() bool { return issue.HasErrors(r.Issues) }
 
+// endpointName is the client node name of one port of a proxy.
+func endpointName(proxy *DeployedProxy, endpoint *Endpoint) string {
+	return NodeName(proxy.Server.Data.Name, proxy.Egress.Label(), proxy.Data.Protocol, endpoint.Port)
+}
+
+func clientNode(proxy *DeployedProxy, endpoint *Endpoint) ClientNode {
+	return ClientNode{
+		Name:       endpointName(proxy, endpoint),
+		ServerName: proxy.Server.Data.Name,
+		Weight:     proxy.Server.Data.Weight,
+		Protocol:   proxy.Data.Protocol,
+		Host:       endpoint.Host,
+		Port:       endpoint.Port,
+		SNI:        endpoint.SNI,
+		Username:   proxy.Data.Username,
+		Password:   proxy.Data.Password,
+		UUID:       proxy.Data.UUID,
+		Method:     proxy.Data.Method,
+		SkipVerify: proxy.Server.Data.SkipVerify,
+		TFO:        proxy.Data.Protocol != "hysteria2",
+	}
+}
+
+// clientNodes is every client node of a proxy, one per port.
 func clientNodes(proxy *DeployedProxy) []ClientNode {
 	if IsLocal(proxy.Data.Protocol) {
 		return nil
 	}
 	var nodes []ClientNode
 	for _, endpoint := range proxy.Endpoints {
-		nodes = append(nodes, ClientNode{
-			Name:       NodeName(proxy.Server.Data.Name, proxy.Egress.Label(), proxy.Data.Protocol, endpoint.Port),
-			ServerName: proxy.Server.Data.Name,
-			Weight:     proxy.Server.Data.Weight,
-			Protocol:   proxy.Data.Protocol,
-			Host:       endpoint.Host,
-			Port:       endpoint.Port,
-			SNI:        endpoint.SNI,
-			Username:   proxy.Data.Username,
-			Password:   proxy.Data.Password,
-			SkipVerify: proxy.Server.Data.SkipVerify,
-			TFO:        proxy.Data.Protocol != "hysteria2",
-		})
+		nodes = append(nodes, clientNode(proxy, endpoint))
 	}
 	return nodes
 }
+
+// publishable says whether a proxy's client nodes can go into subscriptions.
+func publishable(p *DeployedProxy) bool { return p.Data.Publish && !IsLocal(p.Data.Protocol) }
 
 // clientFormat is one client config format: its id in the graph, the folder its files go in, the extension and the renderer.
 type clientFormat struct {
@@ -123,6 +128,19 @@ var clientFormats = []clientFormat{
 	{"singbox", "sing-box", "json", SingboxSubscription},
 	{"clash", "clash", "yaml", ClashSubscription},
 	{"surge", "surge", "conf", SurgeSubscription},
+}
+
+// formatProblem names the first node a client format cannot express, or "" when every node fits.
+func formatProblem(format clientFormat, nodes []ClientNode) string {
+	if format.id != "surge" {
+		return ""
+	}
+	for _, n := range nodes {
+		if n.Protocol == "shadowsocks" && !slices.Contains(surgeShadowsocksCiphers, n.Method) {
+			return fmt.Sprintf("%s uses the cipher %s, which Surge does not support: pick another cipher, or take Surge out of the formats", n.Name, n.Method)
+		}
+	}
+	return ""
 }
 
 var fileNameUnsafe = regexp.MustCompile(`[^\p{L}\p{N}._-]+`)
@@ -162,20 +180,6 @@ func publicPortsOf(proxies []*DeployedProxy) []string {
 	return ports
 }
 
-// counter counts in the order keys first appear.
-type counter struct {
-	keys   []string
-	counts map[string]int
-}
-
-func newCounter() *counter { return &counter{counts: map[string]int{}} }
-func (c *counter) add(key string, n int) {
-	if _, ok := c.counts[key]; !ok {
-		c.keys = append(c.keys, key)
-	}
-	c.counts[key] += n
-}
-
 // Compile resolves the graph and renders every server config and client subscription.
 func Compile(g *Graph) *CompileResult {
 	r := Resolve(g)
@@ -189,22 +193,9 @@ func Compile(g *Graph) *CompileResult {
 	relays := []RelayInfo{}
 	groups := []SplitInfo{}
 	writes := []FileWrite{}
-	publishable := func(p *DeployedProxy) bool { return p.Data.Publish && !IsLocal(p.Data.Protocol) }
 
 	for _, entry := range r.GroupServers {
-		counts := newCounter()
-		for _, server := range entry.Servers {
-			for _, proxy := range server.Proxies {
-				if publishable(proxy) {
-					counts.add(proxy.Egress.Key(), len(proxy.Endpoints))
-				}
-			}
-		}
-		info := SplitInfo{NodeID: entry.Node.ID, Exits: []ExitCount{}}
-		for _, key := range counts.keys {
-			info.Exits = append(info.Exits, ExitCount{key, counts.counts[key]})
-		}
-		groups = append(groups, info)
+		groups = append(groups, splitPreview(entry.Node, entry.Servers))
 	}
 	for _, entry := range r.RelayServers {
 		counts := map[string]int{}
@@ -264,27 +255,33 @@ func Compile(g *Graph) *CompileResult {
 		sources := r.SubscriptionSources[sub.ID]
 		for _, source := range sources {
 			server := source.Server
-			// A node reached through several wires (the server and a group) is still published once.
-			var published []*DeployedProxy
-			for _, p := range server.Proxies {
-				if publishable(p) && slices.Contains(data.Protocols, p.Data.Protocol) && (source.Exits == nil || source.Exits[p.Egress.Key()]) {
-					published = append(published, p)
+			// A node reached through several wires (the server and a group) is still published once: each server is one source.
+			published := 0
+			for _, deployed := range server.Proxies {
+				if !publishable(deployed) || !slices.Contains(data.Protocols, deployed.Data.Protocol) {
+					continue
 				}
-			}
-			if len(published) == 0 && len(server.Proxies) > 0 && source.Exits == nil {
-				issues = append(issues, issue.Issue{Level: "warning", NodeID: sub.ID, Message: fmt.Sprintf("%s has no nodes of the selected protocols to publish", server.Data.Name)})
-			}
-			for _, deployed := range published {
+				var included []*Endpoint
 				for _, e := range deployed.Endpoints {
+					if source.includes(deployed, e) {
+						included = append(included, e)
+					}
+				}
+				for _, e := range included {
 					if e.Host == "" {
 						fail(sub.ID, "%s: set a domain or an IP so clients know where to connect", server.Data.Name)
 						break
 					}
 				}
-				for _, node := range clientNodes(deployed) {
+				for _, e := range included {
+					node := clientNode(deployed, e)
 					track(node.Name, fmt.Sprintf("%s:%s:%s:%d", server.Data.Name, deployed.Data.Protocol, node.Host, node.Port), sub.ID)
 					groupNodes = append(groupNodes, node)
+					published++
 				}
+			}
+			if published == 0 && len(server.Proxies) > 0 && source.All {
+				issues = append(issues, issue.Issue{Level: "warning", NodeID: sub.ID, Message: fmt.Sprintf("%s has no nodes of the selected protocols to publish", server.Data.Name)})
 			}
 		}
 		if len(groupNodes) == 0 && len(data.Extra) == 0 && len(sources) > 0 {
@@ -299,6 +296,9 @@ func Compile(g *Graph) *CompileResult {
 		for _, format := range clientFormats {
 			if !slices.Contains(data.Formats, format.id) {
 				continue
+			}
+			if problem := formatProblem(format, groupNodes); problem != "" {
+				fail(sub.ID, "%s", problem)
 			}
 			source := fmt.Sprintf("client/%s/%s.%s", format.folder, data.Group, format.ext)
 			clientFiles = append(clientFiles, GeneratedFile{Path: source, Content: format.render(groupNodes, data.Extra)})
@@ -349,6 +349,9 @@ func Compile(g *Graph) *CompileResult {
 		for _, format := range clientFormats {
 			if !slices.Contains(data.Formats, format.id) {
 				continue
+			}
+			if problem := formatProblem(format, proxyNodes); problem != "" {
+				fail(node.ID, "%s", problem)
 			}
 			source := fmt.Sprintf("proxy/%s/%s.%s", format.folder, name, format.ext)
 			proxyFiles = append(proxyFiles, GeneratedFile{Path: source, Content: format.render(proxyNodes, nil)})

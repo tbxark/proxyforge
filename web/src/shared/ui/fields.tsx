@@ -10,7 +10,7 @@ export function Field({ label, hint, children, className }: { label: string; hin
     <div className={cn('flex flex-col gap-1.5', className)}>
       <Label>{label}</Label>
       {children}
-      {hint && <p className="text-[10px] leading-snug text-muted-foreground">{hint}</p>}
+      {hint && <p className="text-[11px] leading-snug text-muted-foreground">{hint}</p>}
     </div>
   );
 }
@@ -54,7 +54,7 @@ export function JsonField({ label, value, onChange, rows = 4, hint }: { label: s
   return (
     <Field label={label} hint={hint}>
       <Textarea rows={rows} value={text} spellCheck={false} onChange={event => setText(event.target.value)} onBlur={commit} />
-      {error && <p className="text-[10px] text-red-400">Invalid JSON: {error}</p>}
+      {error && <p className="text-[11px] text-red-400">Invalid JSON: {error}</p>}
     </Field>
   );
 }

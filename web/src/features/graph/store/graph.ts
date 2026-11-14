@@ -2,7 +2,7 @@ import { applyEdgeChanges, applyNodeChanges } from '@xyflow/react';
 import type { Connection, Edge, EdgeChange, Node, NodeChange } from '@xyflow/react';
 import { create } from 'zustand';
 import { toast } from 'sonner';
-import { canConnect, handleTone, newId, newNode } from '@/features/graph/model/index.ts';
+import { canConnect, handleTone, newId, newNode, splitModeOf } from '@/features/graph/model/index.ts';
 import type { FrameData, Tone } from '@/features/graph/model/index.ts';
 import { absolutePosition, fitFrames, framesIn, frameStyle, groupNodes, groupableCategories, toggleFrame, ungroupFrames } from './frames.ts';
 import type { Graph, GraphNode, NodeKind } from '@/features/graph/model/index.ts';
@@ -275,7 +275,15 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     set(state => ({ nodes: [...state.nodes, { id: node.id, type: kind, position, data: node.data as unknown as Record<string, unknown> }] }));
     return node.id;
   },
-  updateData: (id, patch) => set(state => ({ nodes: state.nodes.map(n => (n.id === id ? { ...n, data: { ...n.data, ...patch } } : n)) })),
+  updateData: (id, patch) => set((state) => {
+    const node = state.nodes.find(n => n.id === id);
+    // A split's outputs are named for its mode, so switching the mode leaves every wire out of it pointing at nothing.
+    const modeChanged = node?.type === 'split' && 'mode' in patch && patch.mode !== splitModeOf(node.data);
+    return {
+      nodes: state.nodes.map(n => (n.id === id ? { ...n, data: { ...n.data, ...patch } } : n)),
+      edges: modeChanged ? state.edges.filter(e => e.source !== id) : state.edges,
+    };
+  }),
   removeNode: id => set((state) => {
     // Deleting a frame (its trash button) dissolves it; the members stay where they are.
     if (state.nodes.find(n => n.id === id)?.type === 'frame') {

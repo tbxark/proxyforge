@@ -27,7 +27,7 @@ export function DropdownMenuItem({ className, ...props }: React.ComponentProps<t
 }
 
 export function DropdownMenuLabel({ className, ...props }: React.ComponentProps<typeof Primitive.Label>) {
-  return <Primitive.Label className={cn('px-2 py-1 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase', className)} {...props} />;
+  return <Primitive.Label className={cn('px-2 py-1 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase', className)} {...props} />;
 }
 
 export function DropdownMenuSeparator({ className, ...props }: React.ComponentProps<typeof Primitive.Separator>) {

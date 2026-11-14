@@ -1,6 +1,12 @@
 {
   "version": 2,
   "skills": {
+    "oil-ui": {
+      "source": "oil-oil/oil-ui",
+      "sourceType": "github",
+      "skillPath": "SKILL.md",
+      "computedHash": "3c05428efd5b421b89950d8fc63e10ac11fa6deada0e72dfc4f46514c72391be"
+    },
     "surge": {
       "source": "../../../../../Applications/Surge.app/Contents/Resources/Skills",
       "sourceType": "local",

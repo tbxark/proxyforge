@@ -21,7 +21,7 @@ export const CATEGORY_LOOK: Record<Category, CategoryLook> = {
 };
 
 /** A frame with no members, or members of mixed categories (an older file): neutral. */
-export const NEUTRAL_LOOK: CategoryLook = { accent: 'bg-zinc-500/15 text-zinc-300', head: 'bg-white/5', box: 'border-zinc-500/40 bg-zinc-500/[0.06]', minimap: '#3f3f46' };
+export const NEUTRAL_LOOK: CategoryLook = { accent: 'bg-muted/60 text-foreground/80', head: 'bg-muted/50', box: 'border-border bg-muted/30', minimap: '#3f3f46' };
 
 export function lookOf(kind: NodeKind): CategoryLook {
   return kind === 'frame' ? NEUTRAL_LOOK : CATEGORY_LOOK[CATEGORY_OF[kind]];

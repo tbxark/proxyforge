@@ -37,13 +37,29 @@ func inbound(proxy *DeployedProxy, endpoint *Endpoint) jsonobj.Obj {
 		return base.Merge(options)
 	case "snell":
 		return base.Merge(options).Set("psk", data.Password)
-	}
-	user := jsonobj.O("password", data.Password)
-	if data.Username != "" {
-		user = jsonobj.O("name", data.Username, "password", data.Password)
+	case "shadowsocks":
+		// One key for the whole inbound (no users), and no TLS: shadowsocks is its own encryption.
+		return base.Merge(options).Set("method", data.Method).Set("password", data.Password)
 	}
 	tls := jsonobj.O("enabled", true, "server_name", endpoint.SNI, "key_path", proxy.Server.Settings.KeyPath, "certificate_path", proxy.Server.Settings.CertPath)
-	return base.Merge(options).Set("users", []any{user}).Set("tls", tls)
+	return base.Merge(options).Set("users", []any{inboundUser(data)}).Set("tls", tls)
+}
+
+// inboundUser is the one user a TLS inbound accepts: a password, a UUID, or a UUID with a password (tuic).
+func inboundUser(data *ProxyData) jsonobj.Obj {
+	var user jsonobj.Obj
+	switch data.Protocol {
+	case "vless", "vmess":
+		user = jsonobj.O("uuid", data.UUID)
+	case "tuic":
+		user = jsonobj.O("uuid", data.UUID, "password", data.Password)
+	default:
+		user = jsonobj.O("password", data.Password)
+	}
+	if data.Username != "" {
+		user = jsonobj.O("name", data.Username).Merge(user)
+	}
+	return user
 }
 
 // memberOutbound is the outbound a client of `member` would use for one of its ports, for groups that chain through
@@ -61,6 +77,16 @@ func memberOutbound(tag string, member *DeployedProxy, endpoint *Endpoint) jsono
 		return jsonobj.O("type", "snell", "tag", tag, "server", host, "server_port", endpoint.Port, "version", 6, "psk", data.Password, "mode", "default")
 	}
 	tls := jsonobj.O("enabled", true, "server_name", endpoint.SNI, "insecure", server.Data.SkipVerify)
+	switch data.Protocol {
+	case "shadowsocks":
+		return jsonobj.O("type", "shadowsocks", "tag", tag, "server", host, "server_port", endpoint.Port, "method", data.Method, "password", data.Password)
+	case "vless":
+		return jsonobj.O("type", "vless", "tag", tag, "server", host, "server_port", endpoint.Port, "uuid", data.UUID, "tls", tls)
+	case "vmess":
+		return jsonobj.O("type", "vmess", "tag", tag, "server", host, "server_port", endpoint.Port, "uuid", data.UUID, "security", "auto", "tls", tls)
+	case "tuic":
+		return jsonobj.O("type", "tuic", "tag", tag, "server", host, "server_port", endpoint.Port, "uuid", data.UUID, "password", data.Password, "tls", tls)
+	}
 	common := jsonobj.O("type", data.Protocol, "tag", tag, "server", host, "server_port", endpoint.Port, "password", data.Password)
 	switch data.Protocol {
 	case "hysteria2":

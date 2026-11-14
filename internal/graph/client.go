@@ -21,8 +21,11 @@ type ClientNode struct {
 	Port     int    `json:"port"`
 	SNI      string `json:"sni"`
 	Username string `json:"username"`
-	// Password is the PSK for snell.
-	Password   string `json:"password"`
+	// Password is the PSK for snell and the key for shadowsocks and tuic.
+	Password string `json:"password"`
+	// UUID is the user id of vless, vmess and tuic; Method the cipher of shadowsocks.
+	UUID       string `json:"uuid,omitempty"`
+	Method     string `json:"method,omitempty"`
 	SkipVerify bool   `json:"skipVerify"`
 	TFO        bool   `json:"tfo"`
 }
@@ -37,11 +40,20 @@ func sortClientNodes(nodes []ClientNode) {
 
 // SingboxOutbound is the outbound a sing-box client uses for the node.
 func SingboxOutbound(n ClientNode) jsonobj.Obj {
-	if n.Protocol == "snell" {
+	tls := jsonobj.O("enabled", true, "server_name", n.SNI, "insecure", n.SkipVerify)
+	switch n.Protocol {
+	case "snell":
 		return jsonobj.O("tag", n.Name, "type", "snell", "server", n.Host, "server_port", n.Port, "psk", n.Password, "version", 6, "mode", "default", "reuse", true, "tcp_fast_open", n.TFO)
+	case "shadowsocks":
+		return jsonobj.O("tag", n.Name, "type", "shadowsocks", "server", n.Host, "server_port", n.Port, "method", n.Method, "password", n.Password)
+	case "vless":
+		return jsonobj.O("tag", n.Name, "type", "vless", "server", n.Host, "server_port", n.Port, "uuid", n.UUID, "tls", tls)
+	case "vmess":
+		return jsonobj.O("tag", n.Name, "type", "vmess", "server", n.Host, "server_port", n.Port, "uuid", n.UUID, "security", "auto", "tls", tls)
+	case "tuic":
+		return jsonobj.O("tag", n.Name, "type", "tuic", "server", n.Host, "server_port", n.Port, "uuid", n.UUID, "password", n.Password, "tls", tls)
 	}
-	o := jsonobj.O("tag", n.Name, "type", n.Protocol, "server", n.Host, "server_port", n.Port, "password", n.Password,
-		"tls", jsonobj.O("enabled", true, "server_name", n.SNI, "insecure", n.SkipVerify))
+	o := jsonobj.O("tag", n.Name, "type", n.Protocol, "server", n.Host, "server_port", n.Port, "password", n.Password, "tls", tls)
 	// Only trojan takes it: hysteria2 runs over QUIC, and sing-box refuses to start with tcp_fast_open on an anytls outbound.
 	if n.TFO && n.Protocol == "trojan" {
 		o = o.Set("tcp_fast_open", true)
@@ -69,8 +81,18 @@ func SingboxSubscription(nodes []ClientNode, extras []ExtraNode) string {
 }
 
 func clashProxy(n ClientNode) jsonobj.Obj {
-	if n.Protocol == "snell" {
+	switch n.Protocol {
+	case "snell":
 		return jsonobj.O("name", n.Name, "type", "snell", "server", n.Host, "port", n.Port, "psk", n.Password, "version", 6, "udp", true)
+	case "shadowsocks":
+		return jsonobj.O("name", n.Name, "type", "ss", "server", n.Host, "port", n.Port, "cipher", n.Method, "password", n.Password, "udp", true)
+	case "vless":
+		return jsonobj.O("name", n.Name, "type", "vless", "server", n.Host, "port", n.Port, "uuid", n.UUID, "network", "tcp", "tls", true, "servername", n.SNI, "skip-cert-verify", n.SkipVerify, "udp", true)
+	case "vmess":
+		return jsonobj.O("name", n.Name, "type", "vmess", "server", n.Host, "port", n.Port, "uuid", n.UUID, "alterId", 0, "cipher", "auto", "network", "tcp", "tls", true, "servername", n.SNI, "skip-cert-verify", n.SkipVerify, "udp", true)
+	case "tuic":
+		// version 5: mihomo defaults to v4 (token) unless it is said, and the server speaks v5.
+		return jsonobj.O("name", n.Name, "type", "tuic", "version", 5, "server", n.Host, "port", n.Port, "uuid", n.UUID, "password", n.Password, "alpn", []any{"h3"}, "sni", n.SNI, "skip-cert-verify", n.SkipVerify, "udp-relay-mode", "native", "congestion-controller", "bbr")
 	}
 	o := jsonobj.O("name", n.Name, "type", n.Protocol, "server", n.Host, "port", n.Port, "password", n.Password, "sni", n.SNI, "skip-cert-verify", n.SkipVerify)
 	if n.Protocol != "hysteria2" {
@@ -101,19 +123,48 @@ func ClashSubscription(nodes []ClientNode, extras []ExtraNode) string {
 	return strings.Join(append([]string{"proxies:"}, clashItems(nodes, extras, 2)...), "\n") + "\n"
 }
 
+// surgeQuote wraps a value Surge reads as text (passwords, PSKs) in quotes, so a comma or equals sign in it cannot split
+// the line; sub-store does the same.
+func surgeQuote(value string) string {
+	return `"` + value + `"`
+}
+
 func surgeLine(n ClientNode) string {
+	switch n.Protocol {
+	case "shadowsocks":
+		return fmt.Sprintf("%s = ss, %s, %d, encrypt-method=%s, password=%s, udp-relay=true", n.Name, n.Host, n.Port, n.Method, surgeQuote(n.Password))
+	case "tuic":
+		// The v5 keyword: the sing-box server speaks TUIC v5, which takes a UUID and password (v4 takes a token).
+		parts := []string{"tuic-v5", n.Host, strconv.Itoa(n.Port), "uuid=" + n.UUID, "password=" + surgeQuote(n.Password), "alpn=h3"}
+		if n.SNI != n.Host {
+			parts = append(parts, "sni="+n.SNI)
+		}
+		parts = append(parts, fmt.Sprintf("skip-cert-verify=%t", n.SkipVerify))
+		return n.Name + " = " + strings.Join(parts, ", ")
+	case "vmess", "vless":
+		// Both take the UUID as `username` (Surge's VLESS manual, and surge-cli --check, agree on this shape).
+		parts := []string{n.Protocol, n.Host, strconv.Itoa(n.Port), "username=" + n.UUID, "tls=true"}
+		if n.Protocol == "vmess" {
+			parts = append(parts, "vmess-aead=true") // alterId 0 on the server, so AEAD
+		}
+		if n.SNI != n.Host {
+			parts = append(parts, "sni="+n.SNI)
+		}
+		parts = append(parts, fmt.Sprintf("skip-cert-verify=%t", n.SkipVerify), "udp-relay=true")
+		return n.Name + " = " + strings.Join(parts, ", ")
+	}
 	if n.Protocol == "snell" {
 		tfo := ""
 		if n.TFO {
 			tfo = ", tfo=true"
 		}
-		return fmt.Sprintf("%s = snell, %s, %d, psk=%s, version=6, mode=default, reuse=true%s", n.Name, n.Host, n.Port, n.Password, tfo)
+		return fmt.Sprintf("%s = snell, %s, %d, psk=%s, version=6, mode=default, reuse=true%s", n.Name, n.Host, n.Port, surgeQuote(n.Password), tfo)
 	}
 	parts := []string{n.Protocol, n.Host, strconv.Itoa(n.Port)}
 	if n.Protocol != "hysteria2" && n.Username != "" {
 		parts = append(parts, "username="+n.Username)
 	}
-	parts = append(parts, "password="+n.Password)
+	parts = append(parts, "password="+surgeQuote(n.Password))
 	if n.SNI != n.Host {
 		parts = append(parts, "sni="+n.SNI)
 	}

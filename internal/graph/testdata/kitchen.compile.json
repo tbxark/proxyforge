@@ -33,7 +33,7 @@
     },
     {
       "path": "client/surge/main.conf",
-      "content": "[Proxy]\nHK-AnyTLS-8500 = anytls, hk.example.com, 8500, username=bob, password=pw-anytls, block-quic=on, ip-version=v4-only, skip-cert-verify=true, tfo=true\nHK-Hysteria2-7300 = hysteria2, hk.example.com, 7300, password=pw-direct, block-quic=on, skip-cert-verify=true\nHK-Hysteria2-8600 = hysteria2, hk.example.com, 8600, password=pw-hy2, block-quic=on, skip-cert-verify=true\nHK-Snell-8300 = snell, hk.example.com, 8300, psk=snell-psk-123456, version=6, mode=default, reuse=true, tfo=true\nHK-Trojan-8400 = trojan, hk.example.com, 8400, username=alice, password=pw-trojan, block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nHK-Trojan-9400 = trojan, hk.example.com, 9400, username=alice, password=pw-trojan, block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nHK-Trojan-9401 = trojan, hk.example.com, 9401, username=alice, password=pw-trojan, block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nHK-WARP-Trojan-7100 = trojan, hk.example.com, 7100, password=pw-warp, block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nHK-far-out-AnyTLS-7200 = anytls, hk.example.com, 7200, password=pw-relay, block-quic=on, ip-version=v4-only, skip-cert-verify=true, tfo=true\nHK-far-out-AnyTLS-7201 = anytls, hk.example.com, 7201, password=pw-relay, block-quic=on, ip-version=v4-only, skip-cert-verify=true, tfo=true\nSG-AnyTLS-8500 = anytls, anytls-8500.sg.example.com, 8500, username=bob, password=pw-anytls, block-quic=on, ip-version=v4-only, skip-cert-verify=false, tfo=true\nSG-Hysteria2-8600 = hysteria2, hysteria2-8600.sg.example.com, 8600, password=pw-hy2, block-quic=on, skip-cert-verify=false\nSG-Snell-8300 = snell, snell-8300.sg.example.com, 8300, psk=snell-psk-123456, version=6, mode=default, reuse=true, tfo=true\nSG-Trojan-8400 = trojan, trojan-8400.sg.example.com, 8400, username=alice, password=pw-trojan, block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=false, tfo=true\nSG-Trojan-9400 = trojan, trojan-9400.sg.example.com, 9400, username=alice, password=pw-trojan, block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=false, tfo=true\nSG-Trojan-9401 = trojan, trojan-9401.sg.example.com, 9401, username=alice, password=pw-trojan, block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=false, tfo=true\nUS-AnyTLS-8500 = anytls, 203.0.113.30, 8500, username=bob, password=pw-anytls, block-quic=on, ip-version=v4-only, skip-cert-verify=true, tfo=true\nUS-Hysteria2-8600 = hysteria2, 203.0.113.30, 8600, password=pw-hy2, block-quic=on, skip-cert-verify=true\nUS-Trojan-8400 = trojan, 203.0.113.30, 8400, username=alice, password=pw-trojan, block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nUS-Trojan-9400 = trojan, 203.0.113.30, 9400, username=alice, password=pw-trojan, block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nUS-Trojan-9401 = trojan, 203.0.113.30, 9401, username=alice, password=pw-trojan, block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nUS-sel-out-Trojan-7401 = trojan, 203.0.113.30, 7401, password=h1, block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nUS-sel-out-Trojan-7402 = trojan, 203.0.113.30, 7402, password=h2, block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nManual-1 = ss, x, 1, encrypt-method=aes-128-gcm, password=p\n"
+      "content": "[Proxy]\nHK-AnyTLS-8500 = anytls, hk.example.com, 8500, username=bob, password=\"pw-anytls\", block-quic=on, ip-version=v4-only, skip-cert-verify=true, tfo=true\nHK-Hysteria2-7300 = hysteria2, hk.example.com, 7300, password=\"pw-direct\", block-quic=on, skip-cert-verify=true\nHK-Hysteria2-8600 = hysteria2, hk.example.com, 8600, password=\"pw-hy2\", block-quic=on, skip-cert-verify=true\nHK-Snell-8300 = snell, hk.example.com, 8300, psk=\"snell-psk-123456\", version=6, mode=default, reuse=true, tfo=true\nHK-Trojan-8400 = trojan, hk.example.com, 8400, username=alice, password=\"pw-trojan\", block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nHK-Trojan-9400 = trojan, hk.example.com, 9400, username=alice, password=\"pw-trojan\", block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nHK-Trojan-9401 = trojan, hk.example.com, 9401, username=alice, password=\"pw-trojan\", block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nHK-WARP-Trojan-7100 = trojan, hk.example.com, 7100, password=\"pw-warp\", block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nHK-far-out-AnyTLS-7200 = anytls, hk.example.com, 7200, password=\"pw-relay\", block-quic=on, ip-version=v4-only, skip-cert-verify=true, tfo=true\nHK-far-out-AnyTLS-7201 = anytls, hk.example.com, 7201, password=\"pw-relay\", block-quic=on, ip-version=v4-only, skip-cert-verify=true, tfo=true\nSG-AnyTLS-8500 = anytls, anytls-8500.sg.example.com, 8500, username=bob, password=\"pw-anytls\", block-quic=on, ip-version=v4-only, skip-cert-verify=false, tfo=true\nSG-Hysteria2-8600 = hysteria2, hysteria2-8600.sg.example.com, 8600, password=\"pw-hy2\", block-quic=on, skip-cert-verify=false\nSG-Snell-8300 = snell, snell-8300.sg.example.com, 8300, psk=\"snell-psk-123456\", version=6, mode=default, reuse=true, tfo=true\nSG-Trojan-8400 = trojan, trojan-8400.sg.example.com, 8400, username=alice, password=\"pw-trojan\", block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=false, tfo=true\nSG-Trojan-9400 = trojan, trojan-9400.sg.example.com, 9400, username=alice, password=\"pw-trojan\", block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=false, tfo=true\nSG-Trojan-9401 = trojan, trojan-9401.sg.example.com, 9401, username=alice, password=\"pw-trojan\", block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=false, tfo=true\nUS-AnyTLS-8500 = anytls, 203.0.113.30, 8500, username=bob, password=\"pw-anytls\", block-quic=on, ip-version=v4-only, skip-cert-verify=true, tfo=true\nUS-Hysteria2-8600 = hysteria2, 203.0.113.30, 8600, password=\"pw-hy2\", block-quic=on, skip-cert-verify=true\nUS-Trojan-8400 = trojan, 203.0.113.30, 8400, username=alice, password=\"pw-trojan\", block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nUS-Trojan-9400 = trojan, 203.0.113.30, 9400, username=alice, password=\"pw-trojan\", block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nUS-Trojan-9401 = trojan, 203.0.113.30, 9401, username=alice, password=\"pw-trojan\", block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nUS-sel-out-Trojan-7401 = trojan, 203.0.113.30, 7401, password=\"h1\", block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nUS-sel-out-Trojan-7402 = trojan, 203.0.113.30, 7402, password=\"h2\", block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nManual-1 = ss, x, 1, encrypt-method=aes-128-gcm, password=p\n"
     },
     {
       "path": "client/clash/trojan-only.yaml",
@@ -45,7 +45,7 @@
     },
     {
       "path": "client/surge/split-direct.conf",
-      "content": "[Proxy]\nHK-AnyTLS-8500 = anytls, hk.example.com, 8500, username=bob, password=pw-anytls, block-quic=on, ip-version=v4-only, skip-cert-verify=true, tfo=true\nHK-Hysteria2-7300 = hysteria2, hk.example.com, 7300, password=pw-direct, block-quic=on, skip-cert-verify=true\nHK-Hysteria2-8600 = hysteria2, hk.example.com, 8600, password=pw-hy2, block-quic=on, skip-cert-verify=true\nHK-Snell-8300 = snell, hk.example.com, 8300, psk=snell-psk-123456, version=6, mode=default, reuse=true, tfo=true\nHK-Trojan-8400 = trojan, hk.example.com, 8400, username=alice, password=pw-trojan, block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nHK-Trojan-9400 = trojan, hk.example.com, 9400, username=alice, password=pw-trojan, block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nHK-Trojan-9401 = trojan, hk.example.com, 9401, username=alice, password=pw-trojan, block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nUS-AnyTLS-8500 = anytls, 203.0.113.30, 8500, username=bob, password=pw-anytls, block-quic=on, ip-version=v4-only, skip-cert-verify=true, tfo=true\nUS-Hysteria2-8600 = hysteria2, 203.0.113.30, 8600, password=pw-hy2, block-quic=on, skip-cert-verify=true\nUS-Trojan-8400 = trojan, 203.0.113.30, 8400, username=alice, password=pw-trojan, block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nUS-Trojan-9400 = trojan, 203.0.113.30, 9400, username=alice, password=pw-trojan, block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nUS-Trojan-9401 = trojan, 203.0.113.30, 9401, username=alice, password=pw-trojan, block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\n"
+      "content": "[Proxy]\nHK-AnyTLS-8500 = anytls, hk.example.com, 8500, username=bob, password=\"pw-anytls\", block-quic=on, ip-version=v4-only, skip-cert-verify=true, tfo=true\nHK-Hysteria2-7300 = hysteria2, hk.example.com, 7300, password=\"pw-direct\", block-quic=on, skip-cert-verify=true\nHK-Hysteria2-8600 = hysteria2, hk.example.com, 8600, password=\"pw-hy2\", block-quic=on, skip-cert-verify=true\nHK-Snell-8300 = snell, hk.example.com, 8300, psk=\"snell-psk-123456\", version=6, mode=default, reuse=true, tfo=true\nHK-Trojan-8400 = trojan, hk.example.com, 8400, username=alice, password=\"pw-trojan\", block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nHK-Trojan-9400 = trojan, hk.example.com, 9400, username=alice, password=\"pw-trojan\", block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nHK-Trojan-9401 = trojan, hk.example.com, 9401, username=alice, password=\"pw-trojan\", block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nUS-AnyTLS-8500 = anytls, 203.0.113.30, 8500, username=bob, password=\"pw-anytls\", block-quic=on, ip-version=v4-only, skip-cert-verify=true, tfo=true\nUS-Hysteria2-8600 = hysteria2, 203.0.113.30, 8600, password=\"pw-hy2\", block-quic=on, skip-cert-verify=true\nUS-Trojan-8400 = trojan, 203.0.113.30, 8400, username=alice, password=\"pw-trojan\", block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nUS-Trojan-9400 = trojan, 203.0.113.30, 9400, username=alice, password=\"pw-trojan\", block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nUS-Trojan-9401 = trojan, 203.0.113.30, 9401, username=alice, password=\"pw-trojan\", block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\n"
     },
     {
       "path": "client/sing-box/split-relay.json",
@@ -57,7 +57,7 @@
     },
     {
       "path": "client/surge/split-relay.conf",
-      "content": "[Proxy]\nHK-WARP-Trojan-7100 = trojan, hk.example.com, 7100, password=pw-warp, block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nHK-far-out-AnyTLS-7200 = anytls, hk.example.com, 7200, password=pw-relay, block-quic=on, ip-version=v4-only, skip-cert-verify=true, tfo=true\nHK-far-out-AnyTLS-7201 = anytls, hk.example.com, 7201, password=pw-relay, block-quic=on, ip-version=v4-only, skip-cert-verify=true, tfo=true\n"
+      "content": "[Proxy]\nHK-WARP-Trojan-7100 = trojan, hk.example.com, 7100, password=\"pw-warp\", block-quic=on, udp-relay=true, ip-version=v4-only, skip-cert-verify=true, tfo=true\nHK-far-out-AnyTLS-7200 = anytls, hk.example.com, 7200, password=\"pw-relay\", block-quic=on, ip-version=v4-only, skip-cert-verify=true, tfo=true\nHK-far-out-AnyTLS-7201 = anytls, hk.example.com, 7201, password=\"pw-relay\", block-quic=on, ip-version=v4-only, skip-cert-verify=true, tfo=true\n"
     }
   ],
   "nodes": [
@@ -828,22 +828,56 @@
   "groups": [
     {
       "nodeId": "split-26",
-      "exits": [
+      "mode": "exit",
+      "outputs": [
         {
           "key": "direct",
-          "nodes": 12
+          "handle": "exit:direct",
+          "label": "Direct",
+          "nodes": 12,
+          "names": [
+            "HK-AnyTLS-8500",
+            "HK-Hysteria2-7300",
+            "HK-Hysteria2-8600",
+            "HK-Snell-8300",
+            "HK-Trojan-8400",
+            "HK-Trojan-9400",
+            "HK-Trojan-9401",
+            "US-AnyTLS-8500",
+            "US-Hysteria2-8600",
+            "US-Trojan-8400",
+            "US-Trojan-9400",
+            "US-Trojan-9401"
+          ]
         },
         {
           "key": "warp:warp-22",
-          "nodes": 1
+          "handle": "exit:warp:warp-22",
+          "label": "WARP",
+          "nodes": 1,
+          "names": [
+            "HK-WARP-Trojan-7100"
+          ]
         },
         {
           "key": "relay:relay-24",
-          "nodes": 2
+          "handle": "exit:relay:relay-24",
+          "label": "far-out",
+          "nodes": 2,
+          "names": [
+            "HK-far-out-AnyTLS-7200",
+            "HK-far-out-AnyTLS-7201"
+          ]
         },
         {
           "key": "relay:relay-25",
-          "nodes": 2
+          "handle": "exit:relay:relay-25",
+          "label": "sel-out",
+          "nodes": 2,
+          "names": [
+            "US-sel-out-Trojan-7401",
+            "US-sel-out-Trojan-7402"
+          ]
         }
       ]
     }

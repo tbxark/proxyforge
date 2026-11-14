@@ -32,19 +32,19 @@ function Card({ id, selected, icon, accent, width = 280, title, onTitle, childre
   const hasError = issues.some(i => i.level === 'error');
   return (
     <div
-      className={cn('relative rounded-2xl border border-white/10 bg-zinc-950/95 text-zinc-100 shadow-2xl backdrop-blur-xl', selected && 'border-primary ring-2 ring-primary/60', hasError && !selected && 'border-red-500/60 ring-1 ring-red-500/40')}
+      className={cn('relative rounded-2xl border border-border bg-card/95 text-foreground shadow-2xl backdrop-blur-xl', selected && 'border-primary ring-2 ring-primary/60', hasError && !selected && 'border-red-500/60 ring-1 ring-red-500/40')}
       style={{ width }}
     >
-      <div className="flex cursor-grab items-center gap-2 rounded-t-2xl border-b border-white/10 bg-white/5 px-3 py-2 active:cursor-grabbing">
-        <div className={cn('flex size-6 shrink-0 items-center justify-center rounded-lg border border-white/10 [&_svg]:size-3.5', accent)}>{icon}</div>
+      <div className="flex cursor-grab items-center gap-2 rounded-t-2xl border-b border-border bg-muted/50 px-3 py-2 active:cursor-grabbing">
+        <div className={cn('flex size-6 shrink-0 items-center justify-center rounded-lg border border-border [&_svg]:size-3.5', accent)}>{icon}</div>
         <Input className="nodrag h-6 min-w-0 flex-1 border-transparent bg-transparent px-1 text-xs font-bold shadow-none" value={title} onChange={e => onTitle(e.target.value)} />
-        <button type="button" title="Delete node" onClick={() => removeNode(id)} className="nodrag nopan cursor-pointer rounded-md p-1 text-zinc-400 transition-colors hover:bg-red-500/10 hover:text-red-400"><Trash2 className="size-3.5" /></button>
+        <button type="button" title="Delete node" onClick={() => removeNode(id)} className="nodrag nopan cursor-pointer rounded-md p-1 text-muted-foreground transition-colors hover:bg-red-500/10 hover:text-red-400"><Trash2 className="size-3.5" /></button>
       </div>
       <div className="nodrag nopan flex flex-col gap-2.5 p-3">{children}</div>
       {issues.length > 0 && (
         <div className="nodrag nopan mx-3 mb-3 flex flex-col gap-1">
           {issues.slice(0, 3).map((issue, index) => (
-            <p key={index} className={cn('rounded-md px-2 py-1 text-[10px] leading-snug', issue.level === 'error' ? 'bg-red-500/10 text-red-300' : 'bg-amber-500/10 text-amber-300')}>{issue.message}</p>
+            <p key={index} className={cn('rounded-md px-2 py-1 text-[11px] leading-snug', issue.level === 'error' ? 'bg-red-500/10 text-red-300' : 'bg-amber-500/10 text-amber-300')}>{issue.message}</p>
           ))}
         </div>
       )}
@@ -54,8 +54,9 @@ function Card({ id, selected, icon, accent, width = 280, title, onTitle, childre
 
 function Out({ kind }: { kind: SlotKind }) {
   return (
-    <div className="relative -mr-3 flex h-4 items-center justify-end gap-2">
-      <span className="text-[10px] text-zinc-400">Output · {KIND_COLOR[kind].label}</span>
+    // pr-3 keeps the label clear of the connection point, which sits on the card's edge.
+    <div className="relative -mr-3 flex h-4 items-center justify-end gap-2 pr-3">
+      <span className="whitespace-nowrap text-[11px] text-muted-foreground">Output · {KIND_COLOR[kind].label}</span>
       <Handle type="source" position={Position.Right} id="out" className={cn('!size-3.5 !rounded-full !border-2 !shadow-md hover:!scale-125', KIND_COLOR[kind].handle)} />
     </div>
   );
@@ -125,16 +126,16 @@ export function ConfigNode({ id, data, selected }: NodeProps<CanvasNode>) {
           onValueChange={value => (value === '__new' ? newTemplateFor(id) : update(id, { template: value === '__none' ? '' : value }))}
         />
       ))}
-      <p className="text-[10px] text-zinc-500">Double-click empty space to edit the template</p>
+      <p className="text-[11px] text-muted-foreground/70">Double-click empty space to edit the template</p>
       {field('Output file', <Input value={d.out} placeholder="clash/config.yaml" onChange={e => update(id, { out: e.target.value })} />)}
       {template && template.slots.length > 0 && (
-        <div className="-mx-3 mt-1 flex flex-col border-t border-white/10 pt-2">
+        <div className="-mx-3 mt-1 flex flex-col border-t border-border pt-2">
           {template.slots.map(slot => (
             <div key={slot.name} className="relative flex h-6 items-center gap-2 px-3">
               <Handle type="target" position={Position.Left} id={slot.name} className={cn('!size-3.5 !rounded-full !border-2 !shadow-md', KIND_COLOR[slot.kind].handle)} />
               <span className="min-w-0 flex-1 truncate font-mono text-[11px]">{slot.name}</span>
-              <span className="text-[10px] text-zinc-400">{KIND_COLOR[slot.kind].label}{slot.kind === 'link' ? ` · ${slot.format}` : ''}</span>
-              <span className={cn('rounded px-1 text-[9px]', wired.has(slot.name) ? 'bg-emerald-500/15 text-emerald-300' : 'bg-white/5 text-zinc-500')}>{wired.has(slot.name) ? 'Connected' : 'Default'}</span>
+              <span className="text-[11px] text-muted-foreground">{KIND_COLOR[slot.kind].label}{slot.kind === 'link' ? ` · ${slot.format}` : ''}</span>
+              <span className={cn('rounded px-1 text-[11px]', wired.has(slot.name) ? 'bg-emerald-500/15 text-emerald-300' : 'bg-muted/50 text-muted-foreground/70')}>{wired.has(slot.name) ? 'Connected' : 'Default'}</span>
             </div>
           ))}
         </div>

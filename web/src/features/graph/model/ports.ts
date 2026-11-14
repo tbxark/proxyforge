@@ -26,8 +26,8 @@ export function slug(text: string): string {
 
 /** What a protocol listens on. */
 export function transportsOf(protocol: string): Array<'tcp' | 'udp'> {
-  if (protocol === 'hysteria2') return ['udp'];
-  if (protocol === 'snell' || protocol === 'mixed' || protocol === 'socks') return ['tcp', 'udp'];
+  if (protocol === 'hysteria2' || protocol === 'tuic') return ['udp'];
+  if (protocol === 'snell' || protocol === 'shadowsocks' || protocol === 'mixed' || protocol === 'socks') return ['tcp', 'udp'];
   return ['tcp'];
 }
 

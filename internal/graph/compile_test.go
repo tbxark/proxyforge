@@ -108,6 +108,15 @@ func eq[T any](t *testing.T, got, want T) {
 	}
 }
 
+// outputNodes maps each output of a split preview to its node count.
+func outputNodes(info SplitInfo) map[string]int {
+	out := map[string]int{}
+	for _, o := range info.Outputs {
+		out[o.Key] = o.Nodes
+	}
+	return out
+}
+
 func names(r *CompileResult) []string {
 	out := []string{}
 	for _, n := range r.Nodes {
@@ -231,7 +240,7 @@ func TestSnellIsServedBySingboxAndPublishedInAllThreeFormats(t *testing.T) {
 	if in["type"] != "snell" || in["version"] != 6.0 || in["psk"] != "snell-psk-123456" || in["tls"] != nil || in["users"] != nil {
 		t.Errorf("inbound = %v", in)
 	}
-	if !strings.Contains(file(t, r, "client/surge/selfhost.conf"), "US-Snell-8300 = snell, us.example.com, 8300, psk=snell-psk-123456, version=6, mode=default, reuse=true, tfo=true") ||
+	if !strings.Contains(file(t, r, "client/surge/selfhost.conf"), "US-Snell-8300 = snell, us.example.com, 8300, psk=\"snell-psk-123456\", version=6, mode=default, reuse=true, tfo=true") ||
 		!strings.Contains(file(t, r, "client/clash/selfhost.yaml"), `type: "snell"`) ||
 		!strings.Contains(file(t, r, "client/sing-box/selfhost.json"), `"type": "snell"`) {
 		t.Errorf("client files: %v", paths(r))
@@ -513,7 +522,7 @@ func TestSplitGivesEachSubscriptionOnlyTheNodesOfItsExit(t *testing.T) {
 	if !strings.Contains(file(t, r, "client/sing-box/warp.json"), "SG-WARP-AnyTLS-8500") || strings.Contains(file(t, r, "client/sing-box/warp.json"), "Trojan") {
 		t.Error("warp subscription")
 	}
-	eq(t, r.Groups[0].Exits, []ExitCount{{"direct", 2}, {"warp:" + warp.ID, 2}}) // for the canvas
+	eq(t, outputNodes(r.Groups[0]), map[string]int{"direct": 2, "warp:" + warp.ID: 2}) // for the canvas
 }
 
 func TestANodeWiredBothDirectlyAndThroughASplitIsPublishedOnce(t *testing.T) {

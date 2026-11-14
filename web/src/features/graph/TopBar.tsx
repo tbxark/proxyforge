@@ -25,6 +25,18 @@ const SYNC_LABEL: Record<SyncState, string> = {
   error: 'Save failed',
 };
 
+/** The canvas gestures and keys, listed in the More menu rather than drawn over the canvas. */
+const SHORTCUTS: Array<[keys: string, action: string]> = [
+  ['Drag', 'Box-select'],
+  ['Shift / ⌘ click', 'Multi-select'],
+  ['⌘A', 'Select all'],
+  ['⌘G / ⇧⌘G', 'Group / ungroup'],
+  ['⌘Z / ⇧⌘Z', 'Undo / redo'],
+  ['⌘S', 'Save now'],
+  ['Space / middle drag', 'Pan'],
+  ['Esc', 'Clear selection'],
+];
+
 interface Props {
   /** A deploy / rollback job is running: the Deploy tab shows a spinner. */
   deployRunning: boolean;
@@ -81,7 +93,7 @@ export function TopBar({ deployRunning, backend, sync, onReplace, onClear }: Pro
   ];
 
   const status = backend.kind === 'file' ? (
-    <Badge variant={sync === 'saved' ? 'success' : sync === 'saving' ? 'default' : 'destructive'} title={backend.path}>
+    <Badge variant={sync === 'saved' ? 'success' : sync === 'saving' ? 'secondary' : 'destructive'} title={backend.path}>
       {sync === 'saving' ? <Loader2 className="size-3 animate-spin" /> : sync === 'saved' ? <CheckCircle2 className="size-3" /> : <AlertTriangle className="size-3" />}
       {backend.path.split('/').slice(-2).join('/')} · {SYNC_LABEL[sync]}
     </Badge>
@@ -104,7 +116,7 @@ export function TopBar({ deployRunning, backend, sync, onReplace, onClear }: Pro
                   <DropdownMenuItem key={kind} onSelect={() => add(kind)}>
                     <meta.icon />
                     <span className="flex-1">{meta.label}</span>
-                    <span className="text-[10px] text-muted-foreground">{meta.hint}</span>
+                    <span className="text-[11px] text-muted-foreground">{meta.hint}</span>
                   </DropdownMenuItem>
                 );
               })}
@@ -113,11 +125,22 @@ export function TopBar({ deployRunning, backend, sync, onReplace, onClear }: Pro
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <div className="flex items-center">
-        <Button variant="outline" size="icon-sm" title="Undo (⌘Z)" disabled={!canUndo} onClick={undo} className="rounded-r-none"><Undo2 /></Button>
-        <Button variant="outline" size="icon-sm" title="Redo (⇧⌘Z)" disabled={!canRedo} onClick={redo} className="-ml-px rounded-l-none"><Redo2 /></Button>
+      <div className="flex items-center gap-0.5 rounded-lg border bg-background p-0.5 shadow-xs">
+        <Button variant="ghost" size="icon-xs" title="Undo (⌘Z)" aria-label="Undo" disabled={!canUndo} onClick={undo}><Undo2 /></Button>
+        <Button variant="ghost" size="icon-xs" title="Redo (⇧⌘Z)" aria-label="Redo" disabled={!canRedo} onClick={redo}><Redo2 /></Button>
+        <span className="mx-0.5 h-4 w-px bg-border" aria-hidden />
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          title={snap ? 'Snap to a 20px grid: on' : 'Snap nodes to a 20px grid while dragging'}
+          aria-label="Snap to grid"
+          aria-pressed={snap}
+          onClick={() => setSnap(!snap)}
+          className={snap ? 'bg-accent text-primary hover:text-primary' : 'text-muted-foreground'}
+        >
+          <Grid3x3 />
+        </Button>
       </div>
-      <Button variant={snap ? 'secondary' : 'outline'} size="sm" title="Snap nodes to a 20px grid while dragging" onClick={() => setSnap(!snap)}><Grid3x3 />Snap to grid</Button>
     </>
   );
 
@@ -126,10 +149,18 @@ export function TopBar({ deployRunning, backend, sync, onReplace, onClear }: Pro
       <DropdownMenuTrigger asChild>
         <Button variant="outline" size="icon-sm" title="More"><ChevronDown /></Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent align="end" className="w-64">
         <DropdownMenuItem onSelect={() => void importGraph()}><Upload />Import JSON</DropdownMenuItem>
         <DropdownMenuItem onSelect={exportGraph}><Download />Export JSON</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void fetchSample().then(onReplace, error => toast.error(`Failed to load sample: ${error instanceof Error ? error.message : String(error)}`))}><FlaskConical />Load sample</DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel>Canvas shortcuts</DropdownMenuLabel>
+        {SHORTCUTS.map(([keys, action]) => (
+          <div key={keys} className="flex items-center justify-between gap-4 px-2 py-1 text-xs text-muted-foreground">
+            <span>{action}</span>
+            <kbd className="font-mono text-[11px] text-foreground/80">{keys}</kbd>
+          </div>
+        ))}
         <DropdownMenuSeparator />
         <DropdownMenuItem
           className="text-red-400"

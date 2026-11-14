@@ -70,15 +70,15 @@ export function NodeShell({ id, title, subtitle, icon, kind, selected, width = 3
       <div className="flex flex-col gap-3.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
-            <div className={cn('flex size-8 shrink-0 items-center justify-center rounded-lg border border-white/10 [&_svg]:size-4', look.accent)}>{icon}</div>
+            <div className={cn('flex size-8 shrink-0 items-center justify-center rounded-lg border border-border [&_svg]:size-4', look.accent)}>{icon}</div>
             <div className="min-w-0">
               <div className="truncate text-sm font-bold">{title}</div>
-              {subtitle && <div className="truncate text-[11px] text-zinc-400">{subtitle}</div>}
+              {subtitle && <div className="truncate text-[11px] text-muted-foreground">{subtitle}</div>}
             </div>
           </div>
-          <div className="flex items-center gap-0.5 text-zinc-400">
+          <div className="flex items-center gap-0.5 text-muted-foreground">
             {headerExtra}
-            <button type="button" title="Duplicate node" onClick={() => duplicateNode(id)} className="cursor-pointer rounded-md p-1.5 transition-colors hover:bg-white/10 hover:text-white">
+            <button type="button" title="Duplicate node" onClick={() => duplicateNode(id)} className="cursor-pointer rounded-md p-1.5 transition-colors hover:bg-accent hover:text-foreground">
               <Copy className="size-4" />
             </button>
             <button type="button" title="Delete node" onClick={() => removeNode(id)} className="cursor-pointer rounded-md p-1.5 transition-colors hover:bg-red-500/10 hover:text-red-400">
@@ -97,25 +97,25 @@ export function NodeShell({ id, title, subtitle, icon, kind, selected, width = 3
   return (
     <div
       className={cn(
-        'relative rounded-2xl border bg-zinc-950/95 text-zinc-100 shadow-2xl backdrop-blur-xl transition-shadow',
-        'border-white/10',
+        'relative rounded-2xl border bg-card/95 text-foreground shadow-2xl backdrop-blur-xl transition-shadow',
+        'border-border',
         selected && 'border-primary ring-2 ring-primary/60',
         hasError && !selected && 'border-red-500/60 ring-1 ring-red-500/40',
         dimmed && 'border-dashed opacity-55 saturate-50',
       )}
       style={{ width }}
     >
-      <div className={cn('flex cursor-grab items-center justify-between gap-2 rounded-t-2xl border-b border-white/10 px-3.5 py-2.5 active:cursor-grabbing', look.head)}>
+      <div className={cn('flex cursor-grab items-center justify-between gap-2 rounded-t-2xl border-b border-border px-3.5 py-2.5 active:cursor-grabbing', look.head)}>
         <div className="pointer-events-none flex min-w-0 items-center gap-2">
-          <div className={cn('flex size-6 shrink-0 items-center justify-center rounded-lg border border-white/10 [&_svg]:size-3.5', look.accent)}>{icon}</div>
+          <div className={cn('flex size-6 shrink-0 items-center justify-center rounded-lg border border-border [&_svg]:size-3.5', look.accent)}>{icon}</div>
           <div className="min-w-0">
-            <div className="truncate text-xs font-bold">{title}</div>
-            {subtitle && <div className="truncate text-[10px] text-zinc-400">{subtitle}</div>}
+            <div className="truncate text-[13px] font-semibold leading-tight">{title}</div>
+            {subtitle && <div className="truncate text-[11px] text-muted-foreground">{subtitle}</div>}
           </div>
         </div>
-        <div className="nodrag nopan flex items-center gap-0.5 text-zinc-400">
+        <div className="nodrag nopan flex items-center gap-0.5 text-muted-foreground">
           {headerExtra}
-          <button type="button" title="Duplicate node" onClick={() => duplicateNode(id)} className="cursor-pointer rounded-md p-1 transition-colors hover:bg-white/10 hover:text-white">
+          <button type="button" title="Duplicate node" onClick={() => duplicateNode(id)} className="cursor-pointer rounded-md p-1 transition-colors hover:bg-accent hover:text-foreground">
             <Copy className="size-3.5" />
           </button>
           <button type="button" title="Delete node" onClick={() => removeNode(id)} className="cursor-pointer rounded-md p-1 transition-colors hover:bg-red-500/10 hover:text-red-400">
@@ -135,14 +135,14 @@ export function NodeShell({ id, title, subtitle, icon, kind, selected, width = 3
                   {input && (
                     <>
                       <Handle type="target" position={Position.Left} id={input.id} className={cn('!size-3.5 !rounded-full !border-2 !shadow-md', TONES[input.tone])} />
-                      <span className="pointer-events-none block text-[10px] leading-4 text-zinc-400">{input.label}</span>
+                      <span className="pointer-events-none block text-[11px] leading-4 text-muted-foreground">{input.label}</span>
                     </>
                   )}
                 </div>
                 <div className="min-w-0 text-right">
                   {output && (
                     <>
-                      <span className="pointer-events-none block text-[10px] leading-4 text-zinc-400">{output.label}</span>
+                      <span className="pointer-events-none block text-[11px] leading-4 text-muted-foreground">{output.label}</span>
                       <Handle type="source" position={Position.Right} id={output.id} className={cn('!size-3.5 !rounded-full !border-2 !shadow-md hover:!scale-125', TONES[output.tone])} />
                     </>
                   )}
@@ -156,11 +156,11 @@ export function NodeShell({ id, title, subtitle, icon, kind, selected, width = 3
       {issues && issues.length > 0 && (
         <div className="nodrag nopan mx-3.5 mt-2 flex flex-col gap-1">
           {issues.slice(0, 3).map((issue, index) => (
-            <p key={index} className={cn('rounded-md px-2 py-1 text-[10px] leading-snug', issue.level === 'error' ? 'bg-red-500/10 text-red-300' : 'bg-amber-500/10 text-amber-300')}>
+            <p key={index} className={cn('rounded-md px-2 py-1 text-[11px] leading-snug', issue.level === 'error' ? 'bg-red-500/10 text-red-300' : 'bg-amber-500/10 text-amber-300')}>
               {issue.message}
             </p>
           ))}
-          {issues.length > 3 && <p className="text-[10px] text-zinc-500">{issues.length - 3} more, see “Output”</p>}
+          {issues.length > 3 && <p className="text-[11px] text-muted-foreground/70">{issues.length - 3} more, see “Output”</p>}
         </div>
       )}
 

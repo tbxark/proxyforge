@@ -266,6 +266,17 @@ func TestSampleIsAValidGraph(t *testing.T) {
 	}
 }
 
+func TestSecretMakesACredentialOrSaysWhyNot(t *testing.T) {
+	f := newFixture(t)
+	res, data := f.do("GET", "/api/secret?kind=uuid", nil, nil)
+	if res.StatusCode != 200 || !strings.Contains(string(data), `"value":"`) {
+		t.Errorf("uuid: %d %s", res.StatusCode, data)
+	}
+	if res, data := f.do("GET", "/api/secret?kind=nonsense", nil, nil); res.StatusCode != 400 {
+		t.Errorf("unknown kind: %d %s", res.StatusCode, data)
+	}
+}
+
 // ---- jobs
 
 func (f *fixture) saveGraph(g *graph.Graph) {

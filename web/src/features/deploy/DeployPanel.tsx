@@ -35,8 +35,8 @@ function StatusIcon({ status, className }: { status: Status; className?: string 
   if (status === 'running') return <Loader2 className={cn(cls, 'animate-spin text-sky-400')} />;
   if (status === 'ok') return <CheckCircle2 className={cn(cls, 'text-emerald-400')} />;
   if (status === 'failed') return <XCircle className={cn(cls, 'text-red-400')} />;
-  if (status === 'skipped') return <MinusCircle className={cn(cls, 'text-zinc-500')} />;
-  return <Circle className={cn(cls, 'text-zinc-600')} />;
+  if (status === 'skipped') return <MinusCircle className={cn(cls, 'text-muted-foreground/70')} />;
+  return <Circle className={cn(cls, 'text-muted-foreground/50')} />;
 }
 
 /** A unified diff with the added and removed lines coloured. */
@@ -98,7 +98,7 @@ function Option({ label, hint, checked, onChange, warn }: { label: string; hint?
     <label className="flex items-start justify-between gap-3">
       <span className="flex flex-col gap-0.5">
         <span className={cn('text-xs', warn && checked && 'text-amber-300')}>{label}</span>
-        {hint && <span className="text-[10px] leading-snug text-muted-foreground">{hint}</span>}
+        {hint && <span className="text-[11px] leading-snug text-muted-foreground">{hint}</span>}
       </span>
       <Switch checked={checked} onCheckedChange={onChange} className="mt-0.5" />
     </label>
@@ -172,16 +172,16 @@ export function DeployPanel({ canDeploy, reason }: { canDeploy: boolean; reason:
       {notice && <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">{notice}</p>}
 
       <div className="rounded-xl border bg-card">
-        <div className="flex items-center justify-between border-b px-3 py-2">
-          <span className="text-xs font-semibold">Servers · {deployable.length}</span>
-          <span className="flex items-center gap-2 text-[10px] text-muted-foreground">
-            Each server has its own buttons; check several to act on them together.
-            {deployable.length > 1 && (
-              <button type="button" className="cursor-pointer underline-offset-2 hover:text-foreground hover:underline" onClick={() => setChecked(selected.length === deployable.length ? [] : deployable.map(d => d.server))}>
-                {selected.length === deployable.length ? 'Clear' : 'Select all'}
-              </button>
-            )}
-          </span>
+        <div className="flex items-start justify-between gap-2 border-b px-3 py-2">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <span className="text-xs font-semibold">Servers · {deployable.length}</span>
+            <span className="text-[11px] leading-snug text-muted-foreground">Check rows to act on several at once.</span>
+          </div>
+          {deployable.length > 1 && (
+            <button type="button" className="shrink-0 cursor-pointer text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" onClick={() => setChecked(selected.length === deployable.length ? [] : deployable.map(d => d.server))}>
+              {selected.length === deployable.length ? 'Clear' : 'Select all'}
+            </button>
+          )}
         </div>
         {deployable.length === 0 && <p className="px-3 py-3 text-xs text-muted-foreground">No deployable servers. Set an SSH alias on a server and turn on its “Generate server config”.</p>}
         <ul className="divide-y divide-border/50">
@@ -192,29 +192,31 @@ export function DeployPanel({ canDeploy, reason }: { canDeploy: boolean; reason:
                 <div className="flex items-center gap-2">
                   <input type="checkbox" className="accent-[hsl(var(--primary))]" checked={selected.includes(d.server)} onChange={() => toggle(d.server)} aria-label={`Select ${d.server}`} />
                   <button type="button" onClick={() => focus(d.server)} title="Locate on canvas" className="cursor-pointer text-xs font-semibold hover:underline">{d.server}</button>
-                  <span className="font-mono text-[10px] text-muted-foreground">ssh {d.ssh}</span>
+                  <span className="min-w-0 truncate font-mono text-[11px] text-muted-foreground">ssh {d.ssh}</span>
                   {status && <StatusIcon status={status} />}
-                  <span className="flex-1" />
-                  <Button size="xs" variant="ghost" disabled={busy} onClick={() => run('plan', [d.server])} title="Read-only: compare with the config on the server and see which ufw ports would be added or removed"><FileDiff />Preview</Button>
-                  <Button size="xs" disabled={busy} onClick={() => setPending({ kind: 'deploy', servers: [d.server] })}><Rocket />Deploy</Button>
-                  <Button size="xs" variant="ghost" disabled={busy} onClick={() => setPending({ kind: 'rollback', servers: [d.server] })} title="Restore the previous config on this server"><Undo2 /></Button>
                 </div>
                 <div className="flex flex-wrap gap-1 pl-6">
                   {d.ports.map(p => (
-                    <span key={p} className={cn('rounded-md border px-1.5 py-px font-mono text-[10px]', p.endsWith('/udp') ? 'border-amber-500/30 bg-amber-500/10 text-amber-300' : 'border-sky-500/30 bg-sky-500/10 text-sky-300')}>{p}</span>
+                    <span key={p} className="rounded-md border border-input px-1.5 py-px font-mono text-[11px] text-muted-foreground">{p}</span>
                   ))}
+                </div>
+                {/* Actions sit on their own line, in the same place in every row, so rows stay aligned */}
+                <div className="flex flex-wrap items-center gap-1.5 pl-6">
+                  <Button size="xs" variant="ghost" disabled={busy} onClick={() => run('plan', [d.server])} title="Read-only: compare with the config on the server and see which ufw ports would be added or removed"><FileDiff />Preview</Button>
+                  <Button size="xs" variant="outline" disabled={busy} onClick={() => setPending({ kind: 'deploy', servers: [d.server] })}><Rocket />Deploy</Button>
+                  <Button size="xs" variant="ghost" disabled={busy} onClick={() => setPending({ kind: 'rollback', servers: [d.server] })} title="Restore the previous config on this server"><Undo2 />Rollback</Button>
                 </div>
               </li>
             );
           })}
         </ul>
         {manual.length > 0 && (
-          <p className="border-t px-3 py-2 text-[10px] leading-relaxed text-muted-foreground">
+          <p className="border-t px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
             Generate only, cannot deploy here (no SSH alias): {manual.map(m => m.server).join(', ')}
           </p>
         )}
         {selected.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 border-t bg-white/[0.02] px-3 py-2">
+          <div className="flex flex-wrap items-center gap-2 border-t bg-muted/30 px-3 py-2">
             <span className="text-[11px] text-muted-foreground">{selected.length} selected</span>
             <span className="flex-1" />
             <Button size="xs" variant="ghost" disabled={busy} onClick={() => run('plan', selected)}><FileDiff />Preview selected</Button>
@@ -244,7 +246,7 @@ export function DeployPanel({ canDeploy, reason }: { canDeploy: boolean; reason:
         <summary className="flex cursor-pointer items-center gap-2 px-3 py-2 text-xs select-none">
           <ChevronRight className="size-3.5 text-muted-foreground transition-transform group-open:rotate-90" />
           <span className="font-semibold">Options</span>
-          <span className="truncate text-[10px] text-muted-foreground">{[firewall ? 'Sync firewall' : null, prune ? 'Prune manual rules' : null, test ? 'Test connection after deploy' : null].filter(Boolean).join(' · ') || 'All off'}</span>
+          <span className="truncate text-[11px] text-muted-foreground">{[firewall ? 'Sync firewall' : null, prune ? 'Prune manual rules' : null, test ? 'Test connection after deploy' : null].filter(Boolean).join(' · ') || 'All off'}</span>
         </summary>
         <div className="flex flex-col gap-3 border-t px-3 py-3">
           <Option label="Sync firewall (ufw)" hint="Open new ports first, then remove unneeded ports after a successful deploy. 22/80/443 are left alone" checked={firewall} onChange={setFirewall} />
@@ -314,7 +316,7 @@ function ProbeRow({ result: r }: { result: ProbeSummary }) {
             <p className="font-mono text-[11px] text-muted-foreground">{phases.map(([label, ms]) => `${label} ${ms ?? 0} ms`).join(' · ')}</p>
             {!r.ok && <p className="whitespace-pre-wrap break-all font-mono text-[11px] text-red-300">{r.error}</p>}
             {(r.log?.length ?? 0) > 0 && (
-              <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted/40 px-2 py-1.5 font-mono text-[10.5px] leading-relaxed text-muted-foreground">{r.log!.join('\n')}</pre>
+              <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted/40 px-2 py-1.5 font-mono text-[11px] leading-relaxed text-muted-foreground">{r.log!.join('\n')}</pre>
             )}
           </div>
         )}

@@ -1,427 +1,344 @@
 # Proxy Graph
 
-用**节点连线**描述代理：代理节点 → 服务器 → 订阅，一张图同时生成 **sing-box 服务端配置**和**客户端订阅**，
-并负责**部署、重启、防火墙（ufw）、连接测试**。
+Describe your proxies as a graph: proxy nodes, servers, and subscriptions connected by edges. One graph produces the **sing-box server configs** and the **client subscriptions**, and also handles deployment, restarts, the firewall (ufw), and connection tests.
 
-- **Go 做后端，TS 只负责界面**：Go 程序（`proxygen`）负责读写本地文件、校验图、生成配置、通过 ssh 执行部署、本机探测，并提供 HTTP 接口；
-  `web/` 里的 Vite + React 只负责画布和面板的渲染（生成结果也由后端给出，网页每次编辑都会请求 `/api/compile`）。
-- **开发用 Vite，生产内嵌**：开发时 `make dev` 同时启动 Go 后端和 Vite（热更新，`/api` 由 Vite 转发给后端）；
-  生产时 `make install` 把网页构建后用 `go:embed` 嵌进同一个二进制 `proxygen`，一个文件就是全部。
-- **所有配置保存在 `~/.config/proxygen/`**（`PROXYGEN_HOME` 可改位置，目录权限 700）：
-  `graph.json` 是唯一数据源（文件权限 600），`out/` 是 `generate` 的默认输出目录。
-- **两种改法，同一份文件**：小改动直接用编辑器改 JSON；大改动打开网页（画布）改。
-  网页读写这个文件并监听外部修改，两边可以随时切换。
-- **命令行和网页共用同一套流程**（`internal/ops`），所以在网页里部署和 `proxygen deploy` 做的事完全一样。
-- 只覆盖本仓库的需求：trojan / hysteria2 / anytls / snell（均由 sing-box ≥ 1.14 提供）、WARP 出口、
-  用其他服务器的节点做出口（出口组）、三种客户端格式。**所有协议直连各自的端口，证书统一自签**
-  （`/etc/sing-box/cert.pem`、`key.pem`），客户端默认跳过证书校验。
+- **Go backend, web UI only renders.** The `proxygen` binary reads and writes local files, validates the graph, generates configs, deploys over ssh, runs probes, and serves an HTTP API. `web/` (Vite + React) draws the canvas and panels. Every edit calls `/api/compile`, so the generated results come from the backend.
+- **Vite in development, embedded in production.** `make dev` runs the Go backend and Vite together with hot reload (Vite proxies `/api`). `make install` builds the web UI and embeds it into the `proxygen` binary with `go:embed`, so one file is the whole tool.
+- **All data lives in `~/.config/proxygen/`** (directory mode 700; override with `PROXYGEN_HOME`). `graph.json` is the single source of truth (mode 600). `out/` is the default output directory for `generate`.
+- **Two ways to edit the same file.** Edit the JSON directly for small changes, or use the web canvas for larger ones. The web UI watches the file for external changes.
+- **CLI and web share one code path** (`internal/ops`), so deploying from the web does exactly what `proxygen deploy` does.
+- **Scope:** trojan, hysteria2, anytls, and snell (all provided by sing-box >= 1.14), WARP egress, exit groups that reuse nodes from other servers, and three client formats (sing-box, Clash, Surge). Every protocol listens directly on its own port. Certificates are self-signed (`/etc/sing-box/cert.pem` and `key.pem`), and clients skip certificate verification by default.
+
+## Quick start
 
 ```sh
-make prepare    # 安装网页依赖（pnpm）
-make dev        # 开发：Go 后端 127.0.0.1:8787 + Vite（热更新），打开 Vite 打印的地址
-make install    # 生产：构建网页并嵌入，go install 得到 proxygen
-proxygen        # 等同 proxygen serve：打开 http://127.0.0.1:8787
-proxygen generate   # 输出到 ~/.config/proxygen/out/
-proxygen configs    # 渲染完整客户端配置（模板和画布在 ~/.config/proxygen/configs.json）
-proxygen deploy     # ufw + 部署 + 重启 + 连接测试
+make prepare    # install web dependencies (pnpm)
+make dev        # development: Go backend on 127.0.0.1:8787 + Vite with hot reload
+make install    # production: build the web UI, embed it, go install proxygen
+proxygen        # same as `proxygen serve`: open http://127.0.0.1:8787
+proxygen generate   # write files to ~/.config/proxygen/out/
+proxygen configs    # render full client configs (from ~/.config/proxygen/configs.json)
+proxygen deploy     # ufw + deploy + restart + connection test
 ```
 
-### 完整客户端配置（配置画布 + 模板）
+## Full client configs
 
-订阅只有节点；**完整配置**（策略组、DNS、inbound、规则）由**模板**加**连线**生成。这是和代理节点图**完全独立**的另一套，
-网页顶栏切换「代理节点 / 配置」，两页的顶栏和右侧面板相同，数据在 `~/.config/proxygen/configs.json`（模板和画布在同一个文件，可手改）。
-它取代了早先用占位符替换生成完整配置的做法。
+A subscription only contains nodes. A **full client config** (proxy groups, DNS, inbounds, rules) is produced by a **template** plus **wires** on a separate canvas. It is independent of the proxy graph. The web top bar switches between "Nodes" and "Configs". Both data sets live in `~/.config/proxygen/configs.json`, which you can also edit by hand.
 
-- **模板**（在「配置」页**双击配置节点**打开编辑窗口，改动立即保存；配置节点的下拉框里也可以新建）：一段正文（Go `text/template`）加若干**槽位**，槽位名随便取，正文里用 `{{ .Slots.名字 }}`。每个槽位有类型和**缺省值**：
-  - **文本**：一个字符串，比如 Clash 各平台不同的 header、共用的 hosts。
-  - **规则**：Surge 格式的规则列表，模板里取 `.Clash`（`rule-providers` + `rules`）、`.Surge`、`.SingboxRules`、`.SingboxRuleSet`。
-  - **订阅链接**：带格式（sing-box / Clash / Surge）。取 `.URL`；sing-box 和 Surge 链接会由 Go 拉取内容：`.Names`（节点名），sing-box 有 `.Outbounds`，Surge 有 `.Lines` / `.Text`（`[Proxy]` 里的行）；节点名可加前缀、去 emoji。Clash 链接只传地址，客户端自己拉。
-  - 函数：`json`、`indent n`、`list`、`concat`、`join`。sing-box 的结果按 JSON 校验并统一缩进，Surge 的结果会检查重名的节点或策略组、没有任何成员的策略组、策略组里不存在的成员、规则里不存在的策略（Surge 自己会拒绝这些）。
-- **配置画布**（「配置」页）：加「订阅链接」「规则」「文本」节点（自己起名、填内容），再加「配置」节点：选模板、写输出文件名，
-  模板的槽位就是它的输入口，把节点连上去（同类才能连：文本接文本槽位，规则接规则，sing-box 链接接 sing-box 槽位）。**没连线的槽位用模板里的缺省值**。
-  一份 Clash 模板就够 mac / win / tproxy 三个配置：header 是文本槽位，三个配置各连各的文本节点。
-- 订阅链接的内容保存在 `~/.config/proxygen/cache/`：网页预览优先用缓存，点「刷新订阅」才重新拉取；命令行默认重新拉取，`--offline` 只用缓存。
-- 命令行和网页走同一套：`proxygen configs [--only 名字,…] [--out 目录] [--offline] [--stdout]`。输出目录默认 `~/.config/proxygen/out/configs`，可在右侧「Output」标签里改。
-  有任何配置渲染失败时**不写任何文件**。
+This replaces the older approach of substituting placeholders to generate full configs.
 
-### 代码结构
+- **Templates** (open a config node by double-clicking it on the Configs page; changes save immediately). A template has a body (Go `text/template`) and named **slots**. Reference slots in the body with `{{ .Slots.<name> }}`. Each slot has a type and a **default**:
+  - **Text**: a string, e.g. a per-platform Clash header or shared hosts.
+  - **Rules**: a Surge-style rule list. Templates use `.Clash` (`rule-providers` and `rules`), `.Surge`, `.SingboxRules`, and `.SingboxRuleSet`.
+  - **Subscription link**: has a format (sing-box, Clash, or Surge). Use `.URL`. For sing-box and Surge links, the Go side fetches the content and exposes `.Names` (node names), `.Outbounds` (sing-box), and `.Lines` / `.Text` (Surge `[Proxy]` lines). Node names can get a prefix and have emoji stripped. Clash links pass only the URL, and the client fetches it.
+  - Functions: `json`, `indent n`, `list`, `concat`, `join`. sing-box output is validated as JSON and re-indented. Surge output is checked for duplicate proxy or group names, empty groups, group members that don't exist, and rules that reference missing policies, since Surge rejects all of these.
+- **Configs canvas** (Configs page): add Subscription link, Rules, and Text nodes (name them and fill in content), then add a Config node. Pick a template and an output file name. Each template slot is an input port; connect nodes to them. Connections must match types (text to text slots, rules to rule slots, sing-box links to sing-box slots). **Unconnected slots use the template default.** One Clash template is enough for mac, win, and tproxy: the header is a text slot, and each config connects its own text node.
+- Subscription content is cached in `~/.config/proxygen/cache/`. Web previews use the cache; "Refresh subscription" re-fetches. The CLI re-fetches by default; `--offline` uses only the cache.
+- CLI: `proxygen configs [--only NAME,...] [--out DIR] [--offline] [--stdout]`. The default output is `~/.config/proxygen/out/configs`, changeable in the "Output" tab. If any config fails to render, **no files are written**.
+
+## Code layout
 
 ```
-cmd/proxygen/    命令行入口，一个命令一个文件（serve / generate / configs / bundle / backup / deploy / firewall / test / rollback / status / path）
-cmd/bundle-server/ 服务器上提供加密 bundle 下载的独立二进制（本机的打包与上传是 `proxygen bundle` 子命令，见「加密分发」）
+cmd/proxygen/       CLI entry point, one file per command
+                    (serve, generate, configs, bundle, backup, deploy, firewall, test, rollback, status, path)
+cmd/bundle-server/  standalone binary on the server that serves encrypted bundle downloads
 internal/
-  graph/         代理图（纯逻辑，没有副作用）：模型与解析（含旧格式迁移）、校验、sing-box 与三种订阅的生成
-  configs/       完整客户端配置（纯逻辑，与代理图互不依赖）：模板渲染、规则集、Surge 检查
-  deploy/        远端脚本（纯字符串，可测试）：预检、上传、校验、替换、健康检查、回滚、ufw
-  jsonobj/       保持键顺序的 JSON 对象
-  issue/         问题报告 Issue（graph 和 configs 共用）
-  ops/           执行：ssh、订阅链接的拉取与缓存、部署/回滚/防火墙流程（事件流）、任务队列
-  probe/         连接测试：内嵌 sing-box 库，在进程内经各节点发请求（不需要本机 sing-box），带分阶段耗时和每个节点的日志
-  server/        HTTP 接口（/api/state、/api/compile、/api/configs、/api/jobs …）与内嵌网页的静态服务
-  store/         ~/.config/proxygen 的读写（graph.json、configs.json；权限、修订号）
-  backup/        用 SSH 公钥（age）加密备份和恢复配置文件
-  bundle/        加密分发：打包、AES-256-GCM 加解密、令牌文件（key.json）、HTTP 服务
-  atomicfile/    原子写文件
-  webui/         go:embed 内嵌的网页构建产物（dist/，由 Vite 输出到这里）
-deploy/bundle/   bundle-server 的 systemd 单元和 Caddy 配置片段
-web/             Vite + React 界面，纯前端工程，按功能分目录：
-  src/app/         入口、路由、代理图页面的组装
-  src/features/    graph（画布、节点、面板、状态）、configs（配置页、模板）、deploy（部署面板、任务）
-  src/shared/      跨功能共用：ui 组件、布局、后端 API 客户端、工具函数
+  graph/       proxy graph logic (no side effects): model, parsing (with migration from old formats),
+               validation, sing-box and subscription generation
+  configs/     full client configs (no dependency on graph): template rendering, rule sets, Surge checks
+  deploy/      remote scripts as strings (testable): preflight, upload, check, replace, health check,
+               rollback, ufw
+  jsonobj/     JSON objects that keep key order
+  issue/       issue reports shared by graph and configs
+  ops/         execution: ssh, subscription fetch and cache, deploy/rollback/firewall flows (event stream), job queue
+  probe/       connection tests with an embedded sing-box library; in-process, no local sing-box needed
+  server/      HTTP API (/api/state, /api/compile, /api/configs, /api/jobs, ...) and static web serving
+  store/       read/write of ~/.config/proxygen (graph.json, configs.json; permissions, revisions)
+  backup/      encrypted backups with SSH public keys (age) and restore
+  bundle/      encrypted distribution: packing, AES-256-GCM, token file (key.json), HTTP server
+  atomicfile/  atomic file writes
+  webui/       go:embed of the built web UI (dist/, output by Vite)
+deploy/bundle/   systemd unit and Caddy snippet for bundle-server
+web/             Vite + React UI (frontend only), organized by feature:
+                 src/app/       entry, routing, page assembly
+                 src/features/  graph (canvas, nodes, panels, state), configs (page, templates), deploy (panel, jobs)
+                 src/shared/    shared UI components, layout, API client, utilities
 ```
 
-依赖方向：`web/src` 里 shared 不依赖 features，deploy 依赖 graph（部署面板用图的编译结果），graph 与 configs 互不依赖，app 负责把它们组装起来。
-Go 里 `graph`、`configs`、`deploy` 之间的依赖只有 graph → deploy / jsonobj / issue 和 configs → jsonobj / issue。
+Dependency rules: in `web/src`, `shared` does not depend on `features`; `deploy` depends on `graph` (the deploy panel uses compiled graph output); `graph` and `configs` do not depend on each other; `app` assembles everything. In Go, the only dependencies among `graph`, `configs`, and `deploy` are graph -> deploy, jsonobj, issue, and configs -> jsonobj, issue.
 
-`internal/graph` 的测试里有一组**快照文件**（`testdata/`，由 `fixtures_test.go` 里的图生成）：图文件格式、校验提示和每个生成文件（包括 JSON 字段顺序）都必须逐字节不变；
-有意修改后用 `go test ./internal/graph -update` 重写快照，并检查 diff。
+**Snapshot tests:** `internal/graph/testdata/` holds snapshot files generated from the graph in `fixtures_test.go`. The graph file format, validation messages, and every generated file (including JSON field order) must stay byte-identical. After an intentional change, run `go test ./internal/graph -update` and review the diff.
 
-## 怎么画
+## Drawing the graph
 
-### 连接点的颜色：一种颜色只做一件事，同色才能相连
+### Connection colors: one color, one job; only matching colors connect
 
-| 颜色 | 职能 | 连线 |
+| Color | Role | Connects |
 |---|---|---|
-| 🔵 天蓝 | **部署**：代理部署到服务器 | 代理 / 部署集合 的「部署」→ 服务器的「代理节点」 |
-| 🟡 琥珀 | **出口**：代理使用某个出口 | 代理 / 出口集合 的「出口」→ 直连 / WARP / 出口组 |
-| 🌸 玫红 | **出口组的成员**：出口组由哪些服务器的节点组成 | 出口组的「成员服务器」→ 服务器的「被出口组使用」 |
-| 🟣 紫 | **客户端节点**：这台服务器的节点给客户端 | 服务器的「客户端节点」→ 订阅 / 分组；分组的出口 → 订阅 |
+| Sky blue | **Deploy**: deploy a proxy to a server | Proxy or deploy set, "Deploy" port -> server "Proxy node" port |
+| Amber | **Egress**: a proxy uses an exit | Proxy or egress set, "Egress" port -> Direct / WARP / exit group |
+| Rose | **Exit group member**: which servers' nodes make up an exit group | Exit group "Member servers" -> server "Used by exit group" |
+| Purple | **Client node**: a server's nodes sent to clients | Server "Client nodes" -> subscription or group; group exit -> subscription |
 
-所有连线都从左往右。颜色表只在一个地方定义（`web/src/features/graph/model/graph.ts` 的 `handleTone`），并有测试保证任何允许的连线两端同色、
-每种颜色只对应一种职能。
+All edges run left to right. The color table is defined in one place (`handleTone` in `web/src/features/graph/model/graph.ts`), and tests check that every allowed edge has matching colors and that each color maps to exactly one role.
 
-### 卡片类型与颜色
+### Card types and colors
 
-每张卡片按**作用**归入一种类型，每种类型一个颜色（卡片头部、小地图、编组框都用这个颜色；「添加节点」菜单也按这个分组）：
+Each card belongs to a type based on what it does. Each type has one color (used for the card header, minimap, and group frames; the "Add node" menu is grouped the same way):
 
-| 类型 | 颜色 | 卡片 |
+| Type | Color | Cards |
 |---|---|---|
-| 代理 | 🔵 蓝 | 代理节点、部署集合 |
-| 服务器 | 🟣 紫 | 服务器 |
-| 出口 | 🟡 黄 | 直连出口、WARP 出口、出口组、出口集合 |
-| 产出 | 🟢 绿 | 分组（按出口拆分）、客户端订阅 |
+| Proxy | Blue | Proxy node, deploy set |
+| Server | Purple | Server |
+| Exit | Yellow | Direct exit, WARP exit, exit group, egress set |
+| Output | Green | Group (split by exit), client subscription |
 
-类型的定义在 `web/src/features/graph/model/graph.ts` 的 `CATEGORY_OF`，颜色在 `web/src/features/graph/nodes/categories.ts`。
+Types are defined by `CATEGORY_OF` in `web/src/features/graph/model/graph.ts`; colors are in `web/src/features/graph/nodes/categories.ts`.
 
-### 节点
+### Nodes
 
-| 节点 | 作用 | 连接点（左入 / 右出） |
+| Node | Purpose | Ports (left in / right out) |
 |---|---|---|
-| **代理节点** | 协议、用户名、密码（snell 为 PSK）、**端口范围**（`443`、`989, 1989`、`9000-9005`）；「高级」里可把它的客户端节点写出到本地（格式、文件名、输出目录） | 出：🔵部署、🟡出口 |
-| **部署集合**（入口） | 把**多个代理**的部署合成一处操作（见下） | 入：🔵代理；出：🔵部署到服务器 |
-| **出口集合** | 把**多个代理**的出口合成一处操作（见下） | 入：🟡代理；出：🟡出口 |
-| **服务器** | 名称、域名、IP、ssh 别名；标题栏有「启用」开关；「生成服务端配置」开关（默认开）和输出目录 | 入：🔵代理节点、🌸被出口组使用；出：🟣客户端节点 |
-| **直连出口** | 从服务器本机直接出去，不经过其他代理；与「不连出口」等价，只是把它写明白 | 入：🟡使用此出口的代理 |
-| **WARP 出口** | socks5（默认 127.0.0.1:2080） | 入：🟡使用此出口的代理 |
-| **出口组** | 用所连服务器上的节点组成 urltest（自动选最快）或 selector（手动选） | 入：🟡使用此出口的代理；出：🌸成员服务器 |
-| **分组** | 把所连服务器的节点**按出口**拆开，每个出口一个输出口，旁边显示节点数 | 入：🟣客户端节点；出：🟣每个出口一个 |
-| **客户端订阅**（产出） | 文件名 + 格式（sing-box / Clash / Surge），可按协议筛选，可追加原样节点 | 入：🟣服务器的全部节点，或分组的某个出口 |
-| **编组框** | **只用来整理画布**（见「画布操作」），没有任何连接点，不影响连线和生成 | — |
+| **Proxy node** | Protocol, username, password (PSK for snell), **port spec** (`443`, `989, 1989`, `9000-9005`). Advanced: export its client nodes locally (format, file name, output directory) | Out: blue deploy, amber egress |
+| **Deploy set** | Combine the deploys of **many proxies** into one operation (see below) | In: blue proxy; Out: blue deploy to servers |
+| **Egress set** | Combine the egress of **many proxies** into one operation | In: amber proxy; Out: amber egress |
+| **Server** | Name, domain, IP, ssh alias. Enable toggle in the title bar. "Generate server config" toggle (on by default) and output directory | In: blue proxy node, rose used-by-exit-group; Out: purple client nodes |
+| **Direct exit** | Leave directly from the server, not through another proxy. Same as "no exit", just made explicit | In: amber proxies using it |
+| **WARP exit** | socks5 (default 127.0.0.1:2080) | In: amber proxies using it |
+| **Exit group** | Nodes from connected servers form a `urltest` (auto-pick fastest) or `selector` (manual) | In: amber proxies using it; Out: rose member servers |
+| **Group** | Split the connected server's nodes **by exit**, one output per exit, with a node count | In: purple client nodes; Out: purple, one per exit |
+| **Client subscription** (output) | File name, format (sing-box, Clash, or Surge), optional protocol filter, optional extra raw nodes | In: purple all nodes of a server, or one exit of a group |
+| **Frame** | **Layout only** (see Canvas). No ports; does not affect wiring or output | None |
 
-- 代理 → 服务器：部署到这台机器；一个代理可以连多台服务器，**每个端口**生成一个 inbound 和一个客户端节点。
-- 代理 → 出口：连直连出口、WARP 或出口组，则该代理的流量从那里出去；一个代理只能有一个出口。不连任何出口也是直连。
-- 订阅从**服务器**取节点（服务器 → 订阅），而不是由代理直接发布。
-- **客户端节点名固定为 `服务器-[出口-]协议-端口`**，例如 `SG-Trojan-8400`、`HK-far-out-AnyTLS-7200`。出口是 relay 节点的出口 tag（如 `far-out`）；经 WARP 出口为 `WARP`；直连不带出口。在 sing-box、Clash、Surge 里一致。
-- **节点列表排序**：服务器有 `权重`（默认 0，越大越靠前）。客户端列表先按权重从高到低，权重相同按服务器名，同一服务器内按节点名排序。
-  一台服务器上同一协议不可能重复使用同一个端口，所以名称天然唯一；与订阅里手动追加的原样节点重名时会报错。
-- **服务器的「启用」开关**在节点标题栏：关掉后保留全部配置，但这台服务器**不生成配置、不部署、不进订阅、不做出口组成员，
-  也不参与端口冲突检查**；不会校验它没填完的字段。再打开即可恢复。适合临时下线某台机器。
-- 服务器默认**生成**自己的 sing-box 配置（节点上显示部署时放行的端口）；关掉「生成服务端配置」后不生成、不部署，但它的节点仍会进订阅。节点上会直接显示问题（红框），「生成结果 → 问题」可定位。
-- **每个节点会标明监听 TCP、UDP 还是两者**（trojan/anytls：TCP；hysteria2：UDP；snell：TCP+UDP），
-  并列出实际占用的 `端口/协议`；服务器节点汇总它占用的所有端口（包括经部署集合部署上来的）。
-  TCP 与 UDP 的同一个端口号互不冲突，同一传输层上重复会报错。
-- **本机入口（socks / mixed）**：协议选 `SOCKS5` 就是一个只监听 `127.0.0.1` 的 SOCKS5 inbound（`mixed` 是 SOCKS5 + HTTP），
-  给服务器上的程序用，例如 tecent 的 `mixed-in` 127.0.0.1:9870 经 `common-out` 出去：建一个本机入口节点，端口 `9870`，
-  部署到该服务器，「出口」连 `common-out` 即可。用户名 / 密码可选（要填就两个都填）。它**不放行防火墙、不进订阅、没有客户端节点**；
-  想监听别的地址，在「高级 → inbound 字段」里写 `{ "listen": "0.0.0.0" }`（之后端口要自己放行，并设置密码）。
-- 代理节点只知道自己的信息（协议、端口、密码）；域名等由服务器决定，显示在服务器节点上。
-- 常用设置直接显示在节点上，不用展开；其余（额外 inbound 字段、证书路径、容器、路径、泛域名）收在「高级」里。
+- Proxy -> server: deploys to that machine. One proxy can connect to several servers. **Each port** produces one inbound and one client node.
+- Proxy -> exit: connect a direct exit, WARP, or an exit group, and the proxy's traffic leaves that way. A proxy can have only one exit. No exit connected means direct.
+- Subscriptions take nodes from a **server** (server -> subscription), not from a proxy.
+- **Client node names are fixed as `server-[exit-]protocol-port`**, for example `SG-Trojan-8400` or `HK-far-out-AnyTLS-7200`. The exit part is the relay node's exit tag (such as `far-out`); through WARP it is `WARP`; direct has no exit part. The names are the same in sing-box, Clash, and Surge.
+- **Node list order:** servers have a `weight` (default 0; higher comes first). The client list sorts by weight descending, then by server name for equal weights, then by node name within a server. The same protocol cannot reuse the same port on one server, so names are unique; a clash with a manually added raw node is an error.
+- **The server "Enable" toggle** is in the node's title bar. When off, all config is kept, but the server **is not generated, deployed, included in subscriptions, used as exit group members, or counted in port conflict checks**. Its incomplete fields are not validated. Turn it back on to restore it. Useful for taking a machine offline temporarily.
+- A server **generates** its own sing-box config by default (the node shows the ports to open on deploy). With "Generate server config" off, nothing is generated or deployed, but its nodes still appear in subscriptions. Problems show directly on the node (red border); "Output -> Issues" points to them.
+- **Each node shows whether it listens on TCP, UDP, or both** (trojan and anytls: TCP; hysteria2: UDP; snell: TCP and UDP). It lists the `port/protocol` it uses, and server nodes total all ports they use, including ports deployed through a deploy set. TCP and UDP on the same port number don't conflict; duplicates on the same transport are errors.
+- **Local inbound (socks / mixed):** choose protocol `SOCKS5` for a SOCKS5 inbound listening only on `127.0.0.1` (`mixed` is SOCKS5 + HTTP), for programs on the server. For example, a `mixed-in` on 127.0.0.1:9870 that egresses through `common-out`: create a local inbound node, port `9870`, deploy it to that server, and connect egress to `common-out`. Username and password are optional (fill in both or neither). It **does not open the firewall, is not in subscriptions, and has no client node**. To listen on another address, set `{ "listen": "0.0.0.0" }` under Advanced -> inbound fields (then open the port yourself and set a password).
+- A proxy node only knows its own info (protocol, port, password). Domains and similar settings belong to the server and show on the server node.
+- Common settings appear directly on the node. Everything else (extra inbound fields, certificate paths, container, path, wildcard domain) is under "Advanced".
 
-### 部署集合与出口集合：很多代理共用同一个部署或出口
+### Deploy sets and egress sets: many proxies sharing one deploy or exit
 
-部署和出口是两个**互相独立**的维度，所以集合也分两种，各管一件事：
+Deploy and egress are **independent** dimensions, so sets come in two kinds, each handling one thing:
 
 ```
-代理 ×10 ─🔵部署─▶ 部署集合 ─🔵─▶ 服务器 A、B        一根线决定这 10 个都部署到哪些服务器
-代理 ×7  ─🟡出口─▶ 出口集合 ─🟡─▶ 出口组 us-out      换出口只需移动这一根线
+proxies x10 -blue deploy-> deploy set -blue-> servers A, B     one wire decides which servers all 10 deploy to
+proxies x7  -amber egress-> egress set -amber-> exit group us-out    changing the exit means moving this one wire
 ```
 
-- 同一批代理可以进不同的集合：比如 5 个代理部署到 cn，其中 3 个走出口组 home、2 个走出口组 proxy——
-  一个部署集合 + 两个出口集合，不必为了出口不同把部署也拆开。
-- 走**直连**的代理不需要连出口（节点上写着「出口（默认直连）」），所以也不需要出口集合；想显式画出来可以用「直连出口」节点。
-- 颜色不混用：蓝只进部署集合、黄只进出口集合；集合之间不能串联。
-- 代理既直接连了服务器、又经过部署集合连到同一台服务器时，只会部署一次。
-- 一个代理最终只能有一个出口：自己连的和经出口集合得到的不同时会报错；出口集合的出口只能连一个。
-- 与「编组框」不同：集合是有连接点的**节点**，会影响生成；编组框只影响画布上的摆放。
-- **批量连线**：框选多个同类节点（比如一批代理），从其中一个的连接点拖线，选中的所有节点会一起连上。
+- The same proxies can go into different sets. For example, 5 proxies deploy to `cn`, 3 of them exit via group `home`, and 2 via group `proxy`: one deploy set plus two egress sets. You don't have to split deploys just because exits differ.
+- Proxies that go **direct** don't need an exit connection (the node shows "Egress (default direct)"), so they need no egress set. To draw it explicitly, use a "Direct exit" node.
+- Colors don't mix: blue goes only into deploy sets, amber only into egress sets, and sets can't chain.
+- If a proxy connects to a server directly and also through a deploy set, it deploys only once.
+- A proxy ends up with one exit: connecting its own exit and an egress set's exit at the same time is an error. An egress set's exit can connect to only one thing.
+- Unlike a frame, a set is a **node** with ports that affects generation. A frame only affects layout on the canvas.
+- **Batch wiring:** box-select several nodes of the same type (for example, a batch of proxies), then drag from a port of one of them. All selected nodes connect.
 
-### 域名
+### Domains
 
-服务器节点上直接填**域名**（`cdn-us.example.com`）即可；没有域名时客户端直接连 IP。
-泛域名是一个可选的小功能，默认折叠在节点的「高级」里：域名填成 `*.sg.example.com` 后，每个端口用自己的域名，
-由**域名规则**生成，默认 `{port}`（可用 `{port}`、`{protocol}`）：端口 8400 → 客户端连 `8400.sg.example.com:8400`。
-证书是自签的，域名只需要能解析到服务器；生成的连接地址也显示在「高级」里。
+Enter the **domain** on the server node (`cdn-us.example.com`). If there is no domain, clients connect to the IP directly.
 
-### 分组：一台服务器的节点拆成多个订阅
+Wildcard domains are optional and folded under the node's "Advanced". Set the domain to `*.sg.example.com`, and each port gets its own hostname from a **domain rule**, default `{port}` (`{port}` and `{protocol}` are available): port 8400 -> clients connect to `8400.sg.example.com:8400`. Certificates are self-signed, so the domain only needs to resolve to the server. The generated connection addresses are also shown under "Advanced".
 
-服务器 A 有 10 个节点，其中 7 个直出、3 个走出口组 `us-out`，要做成两个订阅：
+### Groups: split one server's nodes into several subscriptions
+
+Server A has 10 nodes: 7 direct and 3 through exit group `us-out`. To make two subscriptions:
 
 ```
-服务器 A ──▶ 分组 ──┬─ 直连         ──▶ 订阅 direct
-                    └─ us-out       ──▶ 订阅 pro
+server A --> group --+- direct  --> subscription direct
+                     +- us-out  --> subscription pro
 ```
 
-1. 添加一个**分组**节点，把服务器 A 连到它的输入。
-2. 分组的每个出口有一个输出口（直连、WARP、每个出口组），旁边显示该出口有几个节点。
-3. 把需要的出口分别连到不同的订阅；不连的出口不会发布到这条路径。
+1. Add a **Group** node and connect server A to its input.
+2. Each exit of the group has an output port (direct, WARP, and each exit group), with a count of its nodes.
+3. Connect the needed exits to different subscriptions. Exits you don't connect are not published on that path.
 
-不需要拆分的服务器仍然直接连订阅（得到全部节点）。同一个节点可以同时出现在多个订阅里
-（例如一个全量订阅加几个分类订阅），不会重复；一个订阅也可以接多个出口输出口，取它们的并集。
-删除某个出口节点时，分组上对应输出口的连线会自动移除。目前只支持「按出口」这一种分组逻辑。
+Servers you don't need to split still connect directly to a subscription and get all their nodes. One node can appear in several subscriptions (for example, a full subscription plus category subscriptions) without duplication. A subscription can also take several exit outputs and uses their union. Deleting an exit node automatically removes the wires from its group output. Only "split by exit" is supported right now.
 
-### 出口组（用其他服务器的节点做出口）
+### Exit groups: use other servers' nodes as exits
 
-例：US 和 SG 各有多个入口；服务器 CN 的入口 A 要从 **US 的全部节点**出去，入口 B 要从 **SG 的全部节点**出去。
+Example: US and SG each have several entry points. Server CN's entry A should leave through **all of US's nodes**, and entry B through **all of SG's nodes**.
 
-1. 建两个出口组：`us-out`、`sg-out`。
-2. 把服务器 **US** 连到 `us-out` 的「成员服务器」，**SG** 连到 `sg-out` 的「成员服务器」。
-3. CN 上的入口 A 的「出口」连到 `us-out`，入口 B 连到 `sg-out`。
+1. Create two exit groups: `us-out` and `sg-out`.
+2. Connect server **US** to `us-out`'s "Member servers", and **SG** to `sg-out`'s "Member servers".
+3. Connect CN's entry A's "Egress" to `us-out`, and entry B to `sg-out`.
 
-成员 = 所连服务器上、不经过出口组的节点的**每个端口**（可按协议筛选，含 snell）；
-出口组节点上会显示每台成员服务器贡献了多少个节点。服务器不会把自己作为自己的成员；
-本身已经经过出口组的节点不会成为成员，避免成环。
+Members = each **port** of nodes on the connected servers that do not themselves go through an exit group (filterable by protocol, including snell). The exit group node shows how many nodes each member server contributes. A server is never its own member. Nodes that already go through an exit group are not members, which prevents cycles.
 
-### 右侧面板
+## Side panel
 
-- 顶栏右侧的「Node / Output / Deploy / Issues」是**同一个**面板的标签：同一时间只显示一个，点另一个就替换掉当前的；点当前的标签收起。画布会让出位置，面板之间不会互相覆盖。
-- 双击节点、右键「Edit details」打开 Node；服务器上的「部署这台服务器…」切到 Deploy 并只针对这一台。
+- The "Node / Output / Deploy / Issues" tabs in the top bar share **one** panel: only one is shown at a time, and clicking another replaces it. Click the active tab to collapse. The canvas makes room, and panels never overlap.
+- Double-click a node, or right-click -> "Edit details", opens Node. The server's "Deploy this server..." switches to Deploy and targets only that server.
 
-### 画布操作
+## Canvas
 
-- 左键拖拽框选；Shift 或 ⌘ 点击多选；⌘A 全选；Esc 取消选择；Delete 删除所选。
-- **选中编组框（点框头部）就等于选中它的全部组员**：对齐、等距、紧凑排列都直接作用于组内节点，框随后自动重新包住它们。
-- **编组和普通节点一起选时，编组是一个整体**：对齐 / 等距 / 排列把整个框当作一个对象，组员跟着框走、相对位置不变；只选一个编组（或它自己的组员）才是整理组内节点。
-- 选中两个及以上节点时出现对齐工具栏：左 / 水平居中 / 右、上 / 垂直居中 / 下、水平 / 垂直等距（3 个以上）、
-  横向 / 纵向紧凑排列。没有全局自动整理。
-- 顶栏「吸附网格」让拖动的节点吸附到 20px 网格。
-- **编组（⌘G）**：选中节点点「编组」（单个节点也能建组：右键菜单或 ⌘G），会画一个带标题的框把它们框起来：可以统一拖动（拖框头部）、折叠；**只有相同类型的卡片才能编组**（类型见上表，选中的卡片分属不同类型时「编组」不可用），**编组不能选颜色，直接用所含卡片类型的颜色**，标题默认是类型名；**框的大小不能手动调整，始终自动包住所有成员**（成员拖到框外、内容变高变宽，松手后框都会跟着伸缩）；
-  「解散编组」（⇧⌘G，或框头部的按钮）保留节点。**编组只负责整理，没有连接点，不改变任何连线、部署或生成结果**；
-  框内的节点位置相对框保存。
-- 连线始终画在卡片下面，不会盖住卡片内容。
-- **⌘S / Ctrl+S**：立即保存图（不等自动保存的间隔），并提示结果；不会弹出浏览器的「保存网页」。
-- **撤销 / 重做**：⌘Z / ⇧⌘Z（Windows、Linux 用 Ctrl；也可用 Ctrl+Y），顶栏也有按钮。记录的是图本身（节点、连线、位置、字段），
-  不记选中和框的自动伸缩；连续输入、一次拖动算一步。从磁盘重新载入图（外部修改）后历史清空。输入框里的 ⌘Z 仍是输入框自己的撤销。
-- **右键菜单**：
-  - 画布空白处：在这里添加节点、撤销 / 重做、全选、适应画面、吸附网格。
-  - 节点：复制、选择同类节点、断开所有连线、删除；服务器可停用 / 启用、写出配置文件；订阅可写出文件；选中多个时可编组、对齐与排列。
-  - 编组框：折叠 / 展开、整理组员、解散。
-  - 连线：删除连线。
-- 平移：双指滚动、鼠标中键拖动，或按住空格拖动（右键留给菜单）。
+- Drag on empty space to box-select. Shift or Cmd-click for multi-select. Cmd+A selects all. Esc clears the selection. Delete removes the selection.
+- **Selecting a frame (click its header) selects all its members.** Align, distribute, and compact act on the members directly, and the frame re-wraps them afterward.
+- **Selecting a frame together with other nodes treats the frame as one object:** align, distribute, and arrange move the whole frame, and members keep their relative positions. Selecting only one frame (or only its members) arranges the members inside it.
+- With two or more nodes selected, an alignment toolbar appears: left / center / right, top / middle / bottom, horizontal / vertical distribute (3 or more), and horizontal / vertical compact. There is no global auto-layout.
+- The top bar's "Snap to grid" snaps dragged nodes to a 20px grid.
+- **Frames (Cmd+G):** select nodes and choose "Group" (a single node works too, via right-click or Cmd+G). This draws a titled frame around them. You can drag them together (drag the header) and collapse them. **Only cards of the same type can be grouped.** If the selection mixes types, "Group" is disabled. Frames have no color picker and use the color of their card type; the title defaults to the type name. **Frame size is not manually adjustable; it always wraps its members.** Dragging a member outside, or content growing, resizes the frame on release.
+  "Ungroup" (Shift+Cmd+G, or the header button) keeps the nodes. **Frames are only for layout: no ports, no effect on wires, deploys, or generated output.** Positions of members inside a frame are saved relative to the frame.
+- Wires are always drawn under cards, so they never cover card content.
+- **Cmd+S / Ctrl+S** saves the graph immediately (without waiting for autosave) and shows the result. It does not open the browser's "Save page" dialog.
+- **Undo / redo:** Cmd+Z / Shift+Cmd+Z (Ctrl on Windows and Linux; Ctrl+Y also works). The top bar has buttons too. History records the graph itself (nodes, wires, positions, fields), not selection or automatic frame resizing. Continuous typing and a single drag each count as one step. Reloading the graph from disk (external edit) clears history. Cmd+Z inside an input field still undoes the input.
+- **Context menus:**
+  - Empty canvas: add a node here, undo / redo, select all, fit view, snap to grid.
+  - Node: duplicate, select nodes of the same type, disconnect all wires, delete. Servers can be disabled/enabled and written out to files. Subscriptions can write their files. With several nodes selected: group, align, and arrange.
+  - Frame: collapse / expand, arrange members, ungroup.
+  - Wire: delete wire.
+- Panning: two-finger scroll, middle-mouse drag, or hold Space and drag (right-click is reserved for the menu).
 
-## 日常流程
+## Daily tasks
 
-| 想做的事 | 做法 |
+| Task | How |
 |---|---|
-| 加一个端口 | JSON 里把 `"ports": "8400"` 改成 `"8400, 9400"`；或在节点里改 |
-| 改密码 | 改对应代理节点的 `password` |
-| 加服务器 | 复制一个服务器节点，改名称/域名/ssh，把代理连上去 |
-| 看生成结果 | 网页「生成结果」（底部的「写出全部」把所有文件写到一个目录，目录留空是 `~/.config/proxygen/out/`，浏览器会记住），或 `proxygen generate`（默认输出到 `~/.config/proxygen/out/`，`--out` 指定别处） |
-| 上线 | 网页「部署」，或 `proxygen deploy --server SG`（不带 `--server` 则全部） |
-| 回滚 | 网页「部署 → 回滚」，或 `proxygen rollback --server SG` |
+| Add a port | In JSON, change `"ports": "8400"` to `"8400, 9400"`, or edit it on the node |
+| Change a password | Edit the `password` on the proxy node |
+| Add a server | Copy a server node, change its name, domain, and ssh alias, then connect proxies to it |
+| View the generated output | Web "Output" tab (the "Write all" button writes every file to one directory; an empty directory means `~/.config/proxygen/out/`, and the browser remembers it), or `proxygen generate` (writes to `~/.config/proxygen/out/`; `--out` picks another directory) |
+| Go live | Web "Deploy", or `proxygen deploy --server SG` (omit `--server` for all) |
+| Roll back | Web "Deploy -> Rollback", or `proxygen rollback --server SG` |
 
-## 部署流程
+## Deployment
 
-对每台有 ssh 别名且开着「生成服务端配置」的服务器（依次执行，只用 ssh）：
+For each server that has an ssh alias and "Generate server config" on, these steps run in order, using only ssh:
 
-1. **预检**：容器存在、目录可写。任何一步失败都不会改动服务器。
-2. **ufw：先放行新端口**（见下）。
-3. 上传到 `<path>.new` → 用正在运行的容器同一镜像执行 `sing-box check` →
-   备份为 `<path>.bak` 并替换（保留权限）→ `docker restart <容器>` → **健康检查**
-   （running 且没有再次重启）→ 不健康则**自动回滚**。
-4. **ufw：确认健康后再删除**不再需要的端口（回滚时旧端口还在）。
-5. 全部完成后，用内嵌的 sing-box 对这些服务器的**所有节点做连接测试**。
+1. **Preflight:** the container exists and the directory is writable. If any check fails, the server is not changed.
+2. **ufw: open new ports first** (see Firewall).
+3. Upload to `<path>.new` -> run `sing-box check` using the same image as the running container -> back up to `<path>.bak` and replace (permissions preserved) -> `docker restart <container>` -> **health check** (running and not restarting again) -> if unhealthy, **automatically roll back**.
+4. **ufw: after health is confirmed, delete ports that are no longer needed** (during rollback, the old ports are still open).
+5. When everything is done, run a connection test over **all nodes** on those servers using the embedded sing-box.
 
-`proxygen deploy` 会先打印计划并要求确认；`--dry-run` 只打印（还会只读地查看 ufw 将发生的变化）；
-非交互环境加 `--yes`。校验有错误时不会碰任何服务器。
-默认：容器 `sing-box`，配置 `/etc/sing-box/config.json`（可在服务器节点「高级」里改）；
-假设容器把配置目录以**相同路径**挂载。服务器上的 sing-box 需要 ≥ 1.14.0（snell inbound）。
+`proxygen deploy` prints the plan and asks for confirmation. `--dry-run` only prints (it also reads ufw's pending changes without modifying anything). Use `--yes` in non-interactive environments. If validation fails, no server is touched.
 
-**部署中途中断**（Ctrl-C、退出后台进程、断网）时，本机的 ssh 会被直接结束，远端可能停在某一步：`<path>.new` 还留着，或配置已替换但还没重启。
-这些状态都可以直接重来：再执行一次 `proxygen deploy`（上传会覆盖 `.new`，健康检查失败照样自动回滚），或用 `proxygen rollback` 恢复 `.bak`。
-网页发起的任务也一样：后台进程退出就会中断，重启后台后按同样方式处理。
+Defaults: container `sing-box`, config `/etc/sing-box/config.json` (changeable under Advanced on the server node). The container must mount the config directory at the **same path**. sing-box on the server must be >= 1.14.0 (for the snell inbound).
 
-### 在网页里部署
+**If a deploy is interrupted** (Ctrl-C, killed background process, network drop), the local ssh session ends and the remote may be partway through: `<path>.new` may remain, or the config may be replaced but not yet restarted. Any of these states can be fixed by running `proxygen deploy` again (the upload overwrites `.new`, and a failed health check still rolls back automatically), or by running `proxygen rollback` to restore `.bak`. Jobs started from the web behave the same way: if the background process exits, it is interrupted, and you handle it the same way after restarting.
 
-顶栏的「Deploy」标签打开右侧面板的部署页。**不必一次部署所有服务器**：
+### Deploying from the web
 
-1. **每台服务器一行，各有自己的按钮**：「预览」「部署」「回滚」（行内图标）。点哪台就只动哪台，其余服务器不受影响；行里显示它要放行的 `端口/协议`，点名字可在画布上定位。
-2. 想一起操作几台就勾选，下方出现「预览所选 / 部署所选 / 回滚所选」。默认**一台都不选**，不会误碰其他服务器。
-3. **预览（只读）**：读取服务器上现在的配置，和即将部署的做逐行对比（有变更时直接展开 diff，加红减绿），并列出 ufw 会增删哪些端口；
-   首次部署会说明线上还没有配置。命令行对应 `proxygen deploy --dry-run`。
-4. **部署 / 回滚**会先出确认框，写明在哪些服务器上做什么（确认框里也可以「先预览变更」）。然后是**实时进度**：每台服务器逐步显示预检、放行端口、上传、配置校验、应用并重启、健康检查、清理端口；
-   失败的步骤自动展开原因；最后是连接测试结果。
-5. 「选项」（默认折叠，摘要写在标题上）：同步防火墙（默认开）、清理非本工具创建的 ufw 规则（默认关，谨慎）、部署后测试连接（默认开）。
-6. **从画布直接发起**：服务器节点上的「部署这台…」，或右键服务器 →「部署这台服务器…」，会打开面板并只针对这一台弹出确认。
-7. 没有 SSH 别名的服务器只生成配置，列在「只生成、不能在这里部署」里；有错误时面板顶部说明并可一键跳到「问题」。
+The "Deploy" tab in the top bar opens the deploy page in the side panel. **You don't have to deploy all servers at once.**
 
-- 部署的是**磁盘上的图文件**，所以只有保存完成（顶栏显示「已保存」）且图里没有错误时才能开始。
-- 同一时间只运行一个任务；刷新页面后会接回正在进行（或最近一次）的任务，进度不会丢。
-- 任务由 Go 后台执行（用你本机的 ssh 配置，别名、密钥、跳板机照常生效），网页只负责发起和显示。后台默认只监听 127.0.0.1，
-  且只接受同源请求：其他网页或进程外的请求无法触发部署。
+1. **Each server has its own row and buttons:** "Preview", "Deploy", and "Rollback" (inline icons). Clicking a row only affects that server. Each row shows the `port/protocol` it will open, and clicking the name locates it on the canvas.
+2. To act on several servers, check their boxes; "Preview selected / Deploy selected / Rollback selected" appear below. By default **none are selected**, so other servers are never touched by mistake.
+3. **Preview (read-only):** reads the current server config and compares it line by line with the config to be deployed (changes expand as a diff: removed lines in red, added in green). It also lists the ufw ports to add or remove. A first deploy notes that no config exists on the server yet. The CLI equivalent is `proxygen deploy --dry-run`.
+4. **Deploy / Rollback** first show a confirmation that states what will happen on which servers (the dialog also offers "Preview changes first"). Then **live progress** shows each server's steps: preflight, opening ports, upload, config check, apply and restart, health check, and port cleanup. Failed steps expand automatically with the reason. The connection test results appear at the end.
+5. **Options** (collapsed by default; summary shown in the title): sync firewall (on by default), prune unmanaged ufw rules (off by default; use with care), test connections after deploy (on by default).
+6. **Starting from the canvas:** the server node's "Deploy this server..." or right-click server -> "Deploy this server...". This opens the panel targeting only that server, with a confirmation.
+7. Servers without an ssh alias only generate configs. They are listed under "Generate only, cannot deploy here". If there are errors, the top of the panel explains and offers a one-click jump to "Issues".
 
-### 输出到本地文件
+- Deploys use the **graph file on disk**, so a deploy can start only after the save completes (the top bar shows "Saved") and the graph has no errors.
+- Only one job runs at a time. After a page refresh, the UI reattaches to the running (or most recent) job, so progress is not lost.
+- Jobs run in the Go backend using your local ssh config (aliases, keys, and jump hosts work as usual). The web UI only starts and displays jobs. The backend listens only on 127.0.0.1 by default and accepts only same-origin requests, so other web pages or outside processes cannot trigger a deploy.
 
-服务器节点、客户端订阅节点和代理节点各有一个**输出目录**，填了就会把生成的文件**额外写到本地**（留空则不写出）：
+## Local file output
 
-| 节点 | 写出的文件 |
+Server nodes, client subscription nodes, and proxy nodes each have an **output directory**. If set, the generated files are **also written locally**. If empty, nothing is written.
+
+| Node | Files written |
 |---|---|
-| 服务器 | `<目录>/config.json`（每台服务器自己填目录；两台指到同一个目录会报错） |
-| 客户端订阅 | `<目录>/<分组>.json`、`.yaml`、`.conf`，按所选格式 |
-| 代理节点 | `<目录>/<文件名>.json`、`.yaml`、`.conf`，按所选格式；内容是这个代理部署到各服务器上的客户端节点（未部署、或关了「发布到订阅」的不写）。文件名留空时用 `协议-端口`，如 `trojan-8400-9400` |
+| Server | `<dir>/config.json` (each server sets its own directory; two servers pointing at the same directory is an error) |
+| Client subscription | `<dir>/<group>.json`, `.yaml`, or `.conf`, depending on the chosen format |
+| Proxy node | `<dir>/<file name>.json`, `.yaml`, or `.conf`, depending on the chosen format. The content is this proxy's client nodes on each server it is deployed to (not written if undeployed or if "Publish to subscription" is off). If the file name is empty, `protocol-port` is used, e.g. `trojan-8400-9400` |
 
-- `~` 是家目录；相对路径从 `~/.config/proxygen/` 算起（不是命令的当前目录）。
-- 节点上的「写出 N 个文件」立即写出（用画布当前内容，不需要先保存）；`proxygen generate` 会写出所有有目录的节点
-  （同时仍写一份到默认的 `~/.config/proxygen/out/`；给了 `--out` 则全部写到 `--out`，不再写各节点目录）。
-- 「保存后自动写出」（默认关）：每次在网页里保存图时重新写出；图有错误时什么都不写。
-  只在网页保存时触发，用编辑器改 `graph.json` 不会触发。
-- 图有错误时不写；文件先写临时文件再改名，权限 600（里面有密码）；只写自己生成的文件，目录里其他东西不动，
-  从订阅里去掉某个格式后留下的旧文件也不会自动删除。两个节点往同一个文件写不同内容时直接报错。
+- `~` is the home directory. Relative paths are resolved from `~/.config/proxygen/`, not the command's working directory.
+- The "Write N files" button on a node writes immediately using the canvas's current content (no save needed). `proxygen generate` writes every node that has a directory (it still writes a copy to the default `~/.config/proxygen/out/`; with `--out`, everything goes to `--out` and node directories are skipped).
+- "Auto-write after save" (off by default) writes again every time the graph is saved in the web UI. If the graph has errors, nothing is written. It only triggers on web saves, not on edits to `graph.json` in an editor.
+- With graph errors, nothing is written. Files are written to a temp file and renamed, with mode 600 (they contain passwords). Only files the tool generated are written; other files in the directory are left alone. Old files left behind after dropping a format from a subscription are **not** deleted automatically. If two nodes would write different content to the same file, that is an error.
 
-### 防火墙（ufw）
+## Firewall (ufw)
 
-- 22/80/443 默认放行，工具**永远不添加也不删除**它们。
-- 其余端口由图决定：需要什么端口就放行什么（`8300/tcp`、`8600/udp`……），不再需要的删掉。
-- 工具添加的规则带注释 `proxy-graph`，**只会删除自己加的规则**，手动加的规则不会动。
-  想把服务器上已有的、非工具创建的单端口规则也清掉（例如从旧配置迁移后），加 `--prune-unmanaged`
-  （端口段和 22/80/443 仍然不动；先用 `proxygen deploy --dry-run --prune-unmanaged` 看会删什么）。
-- ufw 未安装或未启用时自动跳过；`--no-firewall` 可整体关闭；`proxygen firewall` 只同步防火墙。
+- 22/80/443 are always allowed. The tool **never adds or removes** them.
+- Other ports come from the graph: any port needed is opened (`8300/tcp`, `8600/udp`, ...), and any no longer needed is removed.
+- Rules the tool adds carry the comment `proxy-graph`. It **only removes rules it added**; manual rules are left alone.
+  To also remove existing non-tool single-port rules on a server (for example, after migrating from an old config), add `--prune-unmanaged`. Port ranges and 22/80/443 are still left alone. Preview first with `proxygen deploy --dry-run --prune-unmanaged`.
+- If ufw is not installed or not enabled, the step is skipped automatically. `--no-firewall` disables it entirely. `proxygen firewall` syncs only the firewall.
 
-### 连接测试
+## Connection tests
 
-`proxygen test`（或部署后自动执行）：用内嵌的 sing-box 库（不需要本机安装 sing-box）为每个节点建一个
-outbound，每个节点的连接只路由到它自己（其余一律 reject，不会“直连成功”），再经各节点请求
-`https://www.gstatic.com/generate_204`。`--node` 只测某些节点，`--url` 换测试地址，`--timeout` 改超时（秒）。
-有节点失败时返回非 0。
+`proxygen test` (or automatically after a deploy) creates an outbound for each node with the embedded sing-box library (no local sing-box install needed). Each node's connection routes only to that node (everything else is rejected, so nothing can "succeed" by connecting directly). It then requests `https://www.gstatic.com/generate_204` through each node. `--node` tests only some nodes, `--url` changes the test URL, and `--timeout` sets the timeout in seconds. If any node fails, the exit code is non-zero.
 
-失败的节点会直接给出原因（例如 `quic: transport closed: connection refused`，超时则说明卡在连接节点、
-TLS 握手还是等响应）和 sing-box 对该节点的日志；`--verbose`（`-v`）对每个节点都显示三段耗时
-（连接节点 / TLS 握手 / 首字节）和日志。内嵌的 sing-box 版本由 `go.mod` 固定（只注册 trojan、hysteria2、
-anytls、snell），与服务器上容器的版本互不影响。
+Failed nodes report the cause directly (for example `quic: transport closed: connection refused`; for timeouts, whether it stalled at connecting to the node, the TLS handshake, or waiting for a response) and show sing-box's log for that node. `--verbose` (`-v`) shows timing for every node (connect / TLS handshake / first byte) and the logs. The embedded sing-box version is pinned in `go.mod` and registers only trojan, hysteria2, anytls, and snell, so it is independent of the version in the server's container.
 
-## 输出到本地文件
+## Outputs
 
-服务器节点、客户端订阅节点和代理节点各有一个**输出目录**，填了就会把生成的文件**额外写到本地**（留空则不写出）：
-
-| 节点 | 写出的文件 |
+| File | Purpose |
 |---|---|
-| 服务器 | `<目录>/config.json`（每台服务器自己填目录；两台指到同一个目录会报错） |
-| 客户端订阅 | `<目录>/<分组>.json`、`.yaml`、`.conf`，按所选格式 |
-| 代理节点 | `<目录>/<文件名>.json`、`.yaml`、`.conf`，按所选格式；内容是这个代理部署到各服务器上的客户端节点（未部署、或关了「发布到订阅」的不写）。文件名留空时用 `协议-端口`，如 `trojan-8400-9400` |
+| `server/<name>/sing-box/config.json` | sing-box config deployed to the server (includes the snell inbound) |
+| `client/sing-box/<group>.json` | `{ "outbounds": [...] }`, matches the existing self_host / self_pro subscriptions |
+| `client/clash/<group>.yaml` | `proxies:` list, used as a mihomo proxy-provider |
+| `client/surge/<group>.conf` | `[Proxy]` section |
 
-- `~` 是家目录；相对路径从 `~/.config/proxygen/` 算起（不是命令的当前目录）。
-- 节点上的「写出 N 个文件」立即写出（用画布当前内容，不需要先保存）；`proxygen generate` 会写出所有有目录的节点
-  （同时仍写一份到默认的 `~/.config/proxygen/out/`；给了 `--out` 则全部写到 `--out`，不再写各节点目录）。
-- 「保存后自动写出」（默认关）：每次在网页里保存图时重新写出；图有错误时什么都不写。
-  只在网页保存时触发，用编辑器改 `graph.json` 不会触发。
-- 图有错误时不写；文件先写临时文件再改名，权限 600（里面有密码）；只写自己生成的文件，目录里其他东西不动，
-  从订阅里去掉某个格式后留下的旧文件也不会自动删除。两个节点往同一个文件写不同内容时直接报错。
+## Encrypted distribution (bundle)
 
-### 防火墙（ufw）
+On your machine, `proxygen` edits nodes, generates files, encrypts them into one `bundle.txt`, and uploads it to the server. The `bundle-server` on the server is a standalone binary that only serves downloads, and once installed it rarely needs attention.
+All settings are in `~/.config/proxygen/`:
 
-- 22/80/443 默认放行，工具**永远不添加也不删除**它们。
-- 其余端口由图决定：需要什么端口就放行什么（`8300/tcp`、`8600/udp`……），不再需要的删掉。
-- 工具添加的规则带注释 `proxy-graph`，**只会删除自己加的规则**，手动加的规则不会动。
-  想把服务器上已有的、非工具创建的单端口规则也清掉（例如从旧配置迁移后），加 `--prune-unmanaged`
-  （端口段和 22/80/443 仍然不动；先用 `proxygen deploy --dry-run --prune-unmanaged` 看会删什么）。
-- ufw 未安装或未启用时自动跳过；`--no-firewall` 可整体关闭；`proxygen firewall` 只同步防火墙。
-
-### 连接测试
-
-`proxygen test`（或部署后自动执行）：为每个节点在本机起一个 SOCKS 入口，放进一个临时 sing-box，
-每个入口只路由到对应节点（其余一律 reject，不会“直连成功”），再用 `curl` 经各节点访问
-`https://www.gstatic.com/generate_204`。需要本机有 sing-box ≥ 1.14（`brew install sing-box`），或用
-`--singbox <路径>` / `SING_BOX_BIN` 指定；`--node` 只测某些节点，`--url` 换测试地址。有节点失败时返回非 0。
-
-## 输出
-
-| 文件 | 用途 |
+| File | Contents |
 |---|---|
-| `server/<名称>/sing-box/config.json` | 部署到服务器的 sing-box 配置（含 snell inbound） |
-| `client/sing-box/<分组>.json` | `{ "outbounds": [...] }`，对应现有的 self_host / self_pro 订阅 |
-| `client/clash/<分组>.yaml` | `proxies:` 列表，用作 mihomo 的 proxy-provider |
-| `client/surge/<分组>.conf` | `[Proxy]` 段 |
-
-## 加密分发（bundle）
-
-在本机用 `proxygen` 改节点、生成文件、加密成一个 `bundle.txt` 并更新到服务器；服务器上的 `bundle-server` 是独立的二进制，只负责提供下载，装好后基本不用再动。
-所有设置都在 `~/.config/proxygen/`：
-
-| 文件 | 内容 |
-|---|---|
-| `bundle.json` | `host`（bundle 服务器的 ssh 别名）、`url`（对外地址，链接的开头）、`remotePath`（服务器上的文本，缺省 `/etc/proxygen/bundle.txt`）；没有任何密钥，可手改 |
-| `key.json` | `AUTH_TOKEN` 加密整个文本，也是链接的第一段；`SPECIFIC_TOKEN` 按文件夹前缀（`server/`、`client/`、`proxy/`、`configs/`）再加密该文件夹下的文件，链接里用 `?token=` 带上。文件不存在时按 `out/` 的一级文件夹随机生成（权限 600）；没有对应 `SPECIFIC_TOKEN` 的文件夹只受 `AUTH_TOKEN` 保护，会有提示 |
-| `bundle.txt` | 加密后的文本，每次打包重写 |
-| `out/` | 被打包的文件夹：`generate` 写的 `server/`、`client/`、`proxy/`，加上 `configs/`（`configs` 渲染的完整客户端配置） |
+| `bundle.json` | `host` (ssh alias of the bundle server), `url` (public address, the start of links), `remotePath` (path on the server, default `/etc/proxygen/bundle.txt`). Contains no secrets; can be edited by hand |
+| `key.json` | `AUTH_TOKEN` encrypts the whole text and is the first segment of links. `SPECIFIC_TOKEN` encrypts files per folder prefix (`server/`, `client/`, `proxy/`, `configs/`), passed in links as `?token=`. If the file doesn't exist, tokens are generated randomly from `out/`'s top-level folders (mode 600). Folders without a `SPECIFIC_TOKEN` are protected only by `AUTH_TOKEN`, and a warning is shown |
+| `bundle.txt` | Encrypted text, rewritten on each pack |
+| `out/` | The folder being packed: `server/`, `client/`, and `proxy/` from `generate`, plus `configs/` (full client configs from `configs`) |
 
 ```sh
-proxygen bundle init --host nodes --url https://nodes.example.com   # 第一次：写 bundle.json
-proxygen bundle publish        # 之后每次：生成 + 渲染配置 + 打包加密 + 上传 + 打印链接
+proxygen bundle init --host nodes --url https://nodes.example.com   # first time: write bundle.json
+proxygen bundle publish        # each time after: generate + render configs + pack and encrypt + upload + print links
 ```
 
-- `publish` 依次做：校验图（有错误就停）→ `generate`（含各节点自己的输出目录）→ `configs`（`configs.json` 里有节点才做，`--offline` 只用已缓存的订阅链接）→ 加密 `out/` → **确认后**用 ssh 上传（临时文件 + 改名，服务器几秒内自动重新载入）→ 打印每个文件的链接。
-  上传前要确认（`--yes` 跳过，非交互环境必须带），因为所有客户端链接会立刻拿到新内容。没有配置 `host` 时在写任何文件之前就会停下。
-- 打包的是整个 `out/`：已经删除的节点留下的旧文件也会被打包，`publish` 会列出这类文件，需要的话自己从 `out/` 里删掉。
-- 单独的步骤：`proxygen bundle pack`（只打包，打印链接）、`proxygen bundle push`（只上传现有的 `bundle.txt`）、`proxygen bundle links`（只打印链接）。`--host`、`--url`、`--remote-path` 可临时覆盖 `bundle.json`。
-- 链接形如 `https://<域名>/<AUTH_TOKEN>/client/clash/<分组>.yaml?token=<SPECIFIC_TOKEN>`；令牌不对、文件不存在一律 302 到主页。格式和令牌与原来的 Cloudflare worker 通用。
+- `publish` runs these in order: validate the graph (stop on errors) -> `generate` (including each node's own output directory) -> `configs` (only if `configs.json` has nodes; `--offline` uses only cached subscriptions) -> encrypt `out/` -> **after confirmation**, upload over ssh (temp file + rename; the server reloads within seconds) -> print a link for each file.
+  Confirmation is required before upload (`--yes` skips it; required in non-interactive use), because every client link gets the new content immediately. If `host` isn't configured, it stops before writing any file.
+- The whole `out/` is packed. Old files left from deleted nodes are also packed. `publish` lists such files; delete them from `out/` yourself if needed.
+- Individual steps: `proxygen bundle pack` (pack only, print links), `proxygen bundle push` (upload the existing `bundle.txt` only), `proxygen bundle links` (print links only). `--host`, `--url`, and `--remote-path` override `bundle.json` temporarily.
+- Links look like `https://<domain>/<AUTH_TOKEN>/client/clash/<group>.yaml?token=<SPECIFIC_TOKEN>`. Wrong tokens or missing files all get a 302 to the home page. The format and tokens are compatible with the earlier Cloudflare worker.
 
-服务器端（只需要装一次，交叉编译 `./cmd/bundle-server`，装上 `deploy/bundle/proxygen-bundle.service` 并重启）：`bundle-server` 只监听 127.0.0.1（默认 `127.0.0.1:8092`），由 Caddy 提供 HTTPS（见 `deploy/bundle/`）。
-更新内容用 `proxygen bundle publish`。
+Server side (install once): cross-compile `./cmd/bundle-server`, install `deploy/bundle/proxygen-bundle.service`, and restart it. `bundle-server` listens only on 127.0.0.1 (default `127.0.0.1:8092`), and Caddy provides HTTPS (see `deploy/bundle/`). To update content, run `proxygen bundle publish`.
 
-## 备份（用 SSH 公钥加密）
+## Backup (encrypted with an SSH public key)
 
-把无法再生成的配置（`graph.json`、`configs.json`、`key.json`、`bundle.json`）加密成**一个文件**，用你的 SSH 公钥（比如上传到 GitHub 的那把）加密：
-备份时不需要任何口令，生成的文件放哪里都行（iCloud Drive、私有 git 仓库、U 盘），只有对应的**私钥**才能解开。用的是 [age](https://age-encryption.org) 格式，已经内置，不用另外装东西。
+Back up the config that cannot be regenerated (`graph.json`, `configs.json`, `key.json`, `bundle.json`) into **one file**, encrypted with your SSH public key (for example, the one you uploaded to GitHub). Backing up needs no passphrase, and the output can go anywhere (iCloud Drive, a private git repo, a USB drive). Only the matching **private** key can open it. It uses the [age](https://age-encryption.org) format, which is built in, so nothing extra needs installing.
 
 ```sh
 proxygen backup init --recipient ~/.ssh/id_ed25519.pub --identity ~/.ssh/id_ed25519 --out ~/Library/Mobile\ Documents/com~apple~CloudDocs/proxygen/
-proxygen backup                       # 以后每次：写一个新的加密备份
-proxygen backup restore [--dry-run]   # 换机器或出事后：用私钥打开并放回
+proxygen backup                       # each time after: write a new encrypted backup
+proxygen backup restore [--dry-run]   # new machine or after a disaster: open with the private key and restore
 ```
 
-- `init` 写 `backup.json`（公钥、私钥文件路径、备份目录，都不是秘密），也可以每次用 `--recipient`、`--identity`、`--out` 指定。`--recipient` 可以是 `ssh-ed25519 AAAA…` 那一行，也可以是 `.pub` 文件的路径；支持 ed25519 和 rsa。
-- `--out` 是目录（或以 `/` 结尾）时每次生成 `proxygen-时间.age`，是文件时每次覆盖。备份是 ASCII 文本，放进 git 也方便。不存在的文件跳过。`bundle.txt` 和 `out/` 随时能重新生成，不备份。
-- `restore` 默认取 `--out` 里最新的备份（或用 `--from` 指定）。私钥有口令时在终端里问你，需要终端。解开后**先逐个校验**（图、配置、令牌、bundle 设置都要能被本工具读懂，备份里也不能带别的文件名），
-  有任何一个不能用就一个都不写；然后列出 new / same / differs，确认后（`--yes` 跳过）才写入：内容相同的不动，被替换的留一份 `<文件名>.bak`，权限 600，原子替换。
-- 私钥丢了或口令忘了，备份就打不开。私钥本身不会被备份，也不会被本工具修改。
+- `init` writes `backup.json` (public key, private key file path, backup directory; none of these are secret). You can also pass `--recipient`, `--identity`, and `--out` on each run. `--recipient` can be the `ssh-ed25519 AAAA...` line or a path to a `.pub` file. ed25519 and rsa are supported.
+- If `--out` is a directory (or ends with `/`), each run creates `proxygen-<time>.age`. If it's a file, each run overwrites it. Backups are ASCII text, so they work well in git. Missing files are skipped. `bundle.txt` and `out/` can always be regenerated, so they are not backed up.
+- `restore` picks the newest backup in `--out` by default (or use `--from`). If the private key has a passphrase, it prompts in the terminal, so a terminal is required. After decrypting, **every file is validated first** (the graph, configs, tokens, and bundle settings must all be readable by this tool, and the backup must not contain other file names). If any check fails, **nothing** is written. Then it lists new / same / differs and writes only after confirmation (`--yes` skips). Identical content is left alone; replaced files keep a `<name>.bak`. Files are written atomically with mode 600.
+- If the private key or its passphrase is lost, the backup cannot be opened. The private key itself is not backed up and is never modified by this tool.
 
 ## Snell
 
-**Snell v6 由 sing-box 自己提供**（sing-box ≥ 1.14.0 的 `snell` inbound：`version: 6`、`psk`、`mode`），
-不需要单独的 `snell-server` 容器。Snell 节点和其他节点一样配置：端口范围、PSK（12–255 字节）；
-额外的 `mode`（`default` / `unshaped` / `unsafe-raw`）写在「高级」的 inbound 字段里。
-迁移某台服务器时，**先停掉并移除旧的 `snell-server` 容器**（它占着同样的端口），再 `proxygen deploy`；
-否则 sing-box 绑定端口失败，健康检查会把这次部署自动回滚。
-旧图文件里残留的 `engine`、`snellContainer`、`snellPath` 字段已不再使用，会被忽略。
+**Snell v6 is provided by sing-box itself** (the `snell` inbound in sing-box >= 1.14.0: `version: 6`, `psk`, `mode`). No separate `snell-server` container is needed. Configure snell nodes like any other: port range, and a PSK (12-255 bytes). The optional `mode` (`default`, `unshaped`, or `unsafe-raw`) goes under Advanced -> inbound fields.
+When migrating a server, **first stop and remove the old `snell-server` container** (it holds the same port), then run `proxygen deploy`. Otherwise sing-box fails to bind the port and the health check rolls the deploy back automatically.
+Leftover `engine`, `snellContainer`, and `snellPath` fields in old graph files are no longer used and are ignored.
 
-## 网页与文件同步
+## Web and file sync
 
-- `proxygen serve`（或 `make dev`）启动后台：只监听 127.0.0.1，拒绝陌生 Host 和跨域请求；网页读写 `~/.config/proxygen/graph.json`，并通过它执行部署任务。
-- 外部修改（编辑器、git、命令行）会自动出现在画布里；画布里有未保存改动时会提示冲突，由你选择保留哪边。
-- 文件被改坏（JSON 不合法）时，网页暂停保存并提示，**不会覆盖你的文件**；修好后自动恢复。
-- 后台没启动时，网页显示「无法连接到 proxygen 后台」并自动重连；不再有浏览器 localStorage 模式（配置只存在后台管理的文件里）。
-- 图文件里的 `position` 是画布坐标，手改时可忽略。
-- 旧的 `data/graph.json`（TS 版的位置）不会自动读取：把它复制到 `~/.config/proxygen/graph.json` 即可，格式完全相同。
+- `proxygen serve` (or `make dev`) starts the backend. It listens only on 127.0.0.1 and rejects unknown Hosts and cross-origin requests. The web UI reads and writes `~/.config/proxygen/graph.json` and runs deploy jobs through it.
+- External changes (editor, git, CLI) appear on the canvas automatically. If the canvas has unsaved changes, a conflict is shown and you choose which side to keep.
+- If the file becomes invalid JSON, the web UI pauses saving and warns you, and **does not overwrite your file**. Saving resumes automatically once the file is fixed.
+- If the backend is not running, the web UI shows "Cannot connect to the proxygen backend" and reconnects automatically. There is no browser localStorage mode; config lives only in the file the backend manages.
+- `position` in the graph file is canvas coordinates; you can ignore it when editing by hand.
+- The old `data/graph.json` (the TypeScript version's location) is not read automatically. Copy it to `~/.config/proxygen/graph.json`; the format is identical.
 
-## 注意
+## Notes
 
-- 出口组成员每个端口一个，端口多时 sing-box 的 outbound 会很多；可用「成员协议」筛选。
-- 证书自签，`skipVerify` 默认开启；想让客户端校验证书需要自己提供受信任的证书并关闭它。
-- 密码在图文件里是明文。
+- Exit groups have one member per port, so with many ports the sing-box outbound list grows large. Use "Member protocol" to filter.
+- Certificates are self-signed, and `skipVerify` is on by default. To have clients verify certificates, provide a trusted certificate and turn it off.
+- Passwords are stored in plain text in the graph file.
 
-## 安全
+## Security
 
-- 配置在 `~/.config/proxygen/`（目录 700，图文件和 `generate` 输出的文件 600）；仓库里的 `data/`、`*.graph.json`、`out/` 也已在 `.gitignore` 中，不要提交。
-- 部署只通过 ssh 执行；ssh 别名和容器名会被校验（不允许以 `-` 开头等），远程命令里的路径都做了转义。
-- ufw 只增删带 `proxy-graph` 标记的规则（除非显式 `--prune-unmanaged`），且永不触碰 22/80/443。
-- 网页可以触发部署（因为后台就在你的机器上），所以后台默认只绑定 127.0.0.1，拒绝陌生 Host 和跨域请求，
-  部署需要在网页里二次确认，且同一时间只允许一个任务。
+- Config lives in `~/.config/proxygen/` (directory 700; graph file and `generate` output 600). The repo's `data/`, `*.graph.json`, and `out/` are in `.gitignore`. Do not commit them.
+- Deploys run only over ssh. ssh aliases and container names are validated (for example, they may not start with `-`), and paths in remote commands are escaped.
+- ufw only adds or removes rules tagged `proxy-graph` (unless `--prune-unmanaged` is given), and never touches 22/80/443.
+- The web UI can trigger deploys, because the backend runs on your machine. So the backend binds only to 127.0.0.1 and rejects unknown Hosts and cross-origin requests. Deploys require a second confirmation in the web UI, and only one job may run at a time.

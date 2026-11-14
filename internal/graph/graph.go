@@ -29,16 +29,23 @@ const (
 
 var allKinds = []Kind{KindProxy, KindServer, KindDirect, KindWarp, KindRelay, KindDeployHub, KindExitHub, KindSplit, KindFrame, KindSubscription}
 
-// ExitPrefix starts the output handles of a split node; the rest of the id names the exit.
-const ExitPrefix = "exit:"
-
-var clientProtocols = []string{"trojan", "hysteria2", "anytls", "snell"}
+// clientProtocols are the protocols a server can run for clients; defaultProtocols are the ones a new subscription or
+// exit group starts with (the protocols every client format carries).
+var (
+	clientProtocols  = []string{"trojan", "hysteria2", "anytls", "snell", "vless", "vmess", "shadowsocks", "tuic"}
+	defaultProtocols = []string{"trojan", "hysteria2", "anytls", "snell"}
+)
 
 type ProxyData struct {
 	Protocol string `json:"protocol"`
 	Username string `json:"username"`
-	// Password; the PSK for snell (sing-box 1.14+ serves Snell v6 itself); unused by the local entries (mixed, socks), where username + password are an optional login.
+	// Password; the PSK for snell (sing-box 1.14+ serves Snell v6 itself) and the key of shadowsocks; unused by vless and
+	// vmess, and by the local entries (mixed, socks), where username + password are an optional login.
 	Password string `json:"password"`
+	// UUID is the user id of vless, vmess and tuic.
+	UUID string `json:"uuid,omitempty"`
+	// Method is the cipher of shadowsocks, e.g. `2022-blake3-aes-128-gcm`.
+	Method string `json:"method,omitempty"`
 	// Ports: `443`, `989, 1989` or `9000-9005`. One inbound and one client node per port.
 	Ports   string `json:"ports"`
 	Publish bool   `json:"publish"`
@@ -104,8 +111,12 @@ type HubData struct {
 	Name string `json:"name"`
 }
 
+// SplitData divides the nodes of the servers wired into it. Mode says how (see splitModes); Rules are used by the
+// modes that match on them. An empty mode is the older split by exit.
 type SplitData struct {
-	Name string `json:"name"`
+	Name  string   `json:"name"`
+	Mode  string   `json:"mode,omitempty"`
+	Rules []string `json:"rules,omitempty"`
 }
 
 type FrameData struct {
@@ -152,6 +163,7 @@ func (n *Node) Server() *ServerData             { return n.Data.(*ServerData) }
 func (n *Node) Warp() *WarpData                 { return n.Data.(*WarpData) }
 func (n *Node) Relay() *RelayData               { return n.Data.(*RelayData) }
 func (n *Node) Subscription() *SubscriptionData { return n.Data.(*SubscriptionData) }
+func (n *Node) Split() *SplitData               { return n.Data.(*SplitData) }
 
 type Edge struct {
 	ID           string `json:"id"`
@@ -181,7 +193,7 @@ func DefaultData(kind Kind) any {
 	case KindWarp:
 		return &WarpData{Host: "127.0.0.1", Port: 2080}
 	case KindRelay:
-		return &RelayData{Name: "relay-out", Protocols: append([]string(nil), clientProtocols...), Mode: "urltest"}
+		return &RelayData{Name: "relay-out", Protocols: append([]string(nil), defaultProtocols...), Mode: "urltest"}
 	case KindDeployHub, KindExitHub:
 		return &HubData{}
 	case KindSplit:
@@ -189,7 +201,7 @@ func DefaultData(kind Kind) any {
 	case KindFrame:
 		return &FrameData{Title: "Group", Width: 640, Height: 420}
 	case KindSubscription:
-		return &SubscriptionData{Group: "selfhost", Formats: []string{"singbox", "clash", "surge"}, Protocols: append([]string(nil), clientProtocols...), Extra: []ExtraNode{}}
+		return &SubscriptionData{Group: "selfhost", Formats: []string{"singbox", "clash", "surge"}, Protocols: append([]string(nil), defaultProtocols...), Extra: []ExtraNode{}}
 	}
 	panic("unknown node kind " + string(kind))
 }

@@ -2,12 +2,29 @@ package probe
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
+
+	box "github.com/sagernet/sing-box"
+	"github.com/sagernet/sing-box/adapter/certificate"
+	"github.com/sagernet/sing-box/adapter/endpoint"
+	"github.com/sagernet/sing-box/adapter/inbound"
+	"github.com/sagernet/sing-box/adapter/service"
+	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing-box/protocol/anytls"
+	"github.com/sagernet/sing-box/protocol/hysteria2"
+	"github.com/sagernet/sing-box/protocol/shadowsocks"
+	"github.com/sagernet/sing-box/protocol/snell"
+	"github.com/sagernet/sing-box/protocol/trojan"
+	"github.com/sagernet/sing-box/protocol/tuic"
+	"github.com/sagernet/sing-box/protocol/vless"
+	"github.com/sagernet/sing-box/protocol/vmess"
 
 	"github.com/tbxark/proxy/internal/graph"
 	"github.com/tbxark/proxy/internal/jsonobj"
@@ -118,4 +135,69 @@ func TestRunSaysWhereATimedOutRequestWasStuck(t *testing.T) {
 	if want := "timed out after 1s connecting through the node"; results[0].Error != want {
 		t.Errorf("error = %q, want %q", results[0].Error, want)
 	}
+}
+
+const testUUID = "123e4567-e89b-42d3-a456-426614174000"
+
+// Every client protocol must be one sing-box accepts, field by field: the probe's own config is parsed with it.
+func TestEveryClientProtocolIsAcceptedBySingbox(t *testing.T) {
+	nodes := []graph.ClientNode{
+		{Name: "T", Protocol: "trojan", Host: "h", Port: 1, Password: "p", SNI: "h"},
+		{Name: "V", Protocol: "vless", Host: "h", Port: 2, UUID: testUUID, SNI: "h"},
+		{Name: "M", Protocol: "vmess", Host: "h", Port: 3, UUID: testUUID, SNI: "h"},
+		{Name: "S", Protocol: "shadowsocks", Host: "h", Port: 4, Method: "aes-256-gcm", Password: "p"},
+		{Name: "U", Protocol: "tuic", Host: "h", Port: 5, UUID: testUUID, Password: "p", SNI: "h"},
+	}
+	text, err := json.Marshal(Config(nodes, "/tmp/x.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var options option.Options
+	if err := options.UnmarshalJSONContext(boxContext(context.Background()), text); err != nil {
+		t.Fatalf("sing-box rejected the client outbounds: %v\n%s", err, text)
+	}
+}
+
+// The server side: the inbounds the graph generates for the new protocols must parse as sing-box inbounds.
+func TestEveryServerProtocolIsAcceptedBySingbox(t *testing.T) {
+	g := &graph.Graph{Version: 2,
+		Nodes: []*graph.Node{
+			{ID: "s", Type: graph.KindServer, Data: &graph.ServerData{Enabled: true, Name: "US", Domain: "us.example.com", SkipVerify: true, Generate: true}},
+			{ID: "v", Type: graph.KindProxy, Data: &graph.ProxyData{Protocol: "vless", Ports: "8400", UUID: testUUID, Publish: true}},
+			{ID: "m", Type: graph.KindProxy, Data: &graph.ProxyData{Protocol: "vmess", Ports: "8500", UUID: testUUID, Publish: true}},
+			{ID: "x", Type: graph.KindProxy, Data: &graph.ProxyData{Protocol: "shadowsocks", Ports: "8600", Method: "2022-blake3-aes-128-gcm", Password: "AAAAAAAAAAAAAAAAAAAAAA==", Publish: true}},
+			{ID: "u", Type: graph.KindProxy, Data: &graph.ProxyData{Protocol: "tuic", Ports: "8700", UUID: testUUID, Password: "tuic-password", Publish: true}},
+		},
+	}
+	for i, proxy := range []string{"v", "m", "x", "u"} {
+		g.Edges = append(g.Edges, graph.Edge{ID: strconv.Itoa(i), Source: proxy, SourceHandle: "deploy", Target: "s", TargetHandle: "in"})
+	}
+	r := graph.Compile(g)
+	if r.HasErrors() {
+		t.Fatalf("errors: %+v", r.Issues)
+	}
+	var config string
+	for _, f := range r.Files {
+		if strings.HasSuffix(f.Path, "sing-box/config.json") {
+			config = f.Content
+		}
+	}
+	var options option.Options
+	if err := options.UnmarshalJSONContext(serverContext(context.Background()), []byte(config)); err != nil {
+		t.Fatalf("sing-box rejected the server config: %v\n%s", err, config)
+	}
+}
+
+// serverContext is boxContext with the inbounds of the client protocols, so server configs can be parsed too.
+func serverContext(ctx context.Context) context.Context {
+	inbounds := inbound.NewRegistry()
+	vless.RegisterInbound(inbounds)
+	vmess.RegisterInbound(inbounds)
+	shadowsocks.RegisterInbound(inbounds)
+	tuic.RegisterInbound(inbounds)
+	trojan.RegisterInbound(inbounds)
+	hysteria2.RegisterInbound(inbounds)
+	anytls.RegisterInbound(inbounds)
+	snell.RegisterInbound(inbounds)
+	return box.Context(ctx, inbounds, outboundRegistry(), endpoint.NewRegistry(), dnsTransports(), service.NewRegistry(), certificate.NewRegistry())
 }

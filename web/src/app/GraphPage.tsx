@@ -142,9 +142,6 @@ export function GraphPage() {
           )}
 
           <AlignToolbar />
-          <p className="pointer-events-none absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full bg-background/70 px-3 py-1 text-[10px] text-muted-foreground backdrop-blur">
-            Drag to box-select · Shift / ⌘ click to multi-select · ⌘A select all · ⌘G group · ⌘S save · ⌘Z undo · Right-click menu · Space or middle-drag to pan
-          </p>
         </div>
 
         {tab && (

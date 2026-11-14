@@ -23,18 +23,18 @@ export function FrameNode({ id, data, selected }: NodeProps) {
   return (
     <div className={cn('relative size-full rounded-2xl border-2 border-dashed', look.box, selected && 'border-primary/70')}>
       <div className="frame-drag-handle pointer-events-auto absolute inset-x-0 top-0 flex h-11 cursor-grab items-center gap-2 rounded-t-2xl px-3 active:cursor-grabbing">
-        <button type="button" title={d.collapsed ? 'Expand details' : 'Collapse details'} onClick={() => toggle(id)} className="nodrag cursor-pointer rounded-md p-1 text-zinc-400 hover:bg-white/10 hover:text-white">
+        <button type="button" title={d.collapsed ? 'Expand details' : 'Collapse details'} onClick={() => toggle(id)} className="nodrag cursor-pointer rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground">
           <ChevronDown className={cn('size-4 transition-transform', d.collapsed && '-rotate-90')} />
         </button>
         <input
-          className="nodrag min-w-0 flex-1 rounded-md bg-transparent px-1.5 py-1 text-sm font-semibold text-zinc-100 outline-none placeholder:text-zinc-500 focus:bg-white/5"
+          className="nodrag min-w-0 flex-1 rounded-md bg-transparent px-1.5 py-1 text-sm font-semibold text-foreground outline-none placeholder:text-muted-foreground/70 focus:bg-muted/50"
           value={d.title}
           placeholder="Group name"
           spellCheck={false}
           onChange={e => updateData(id, { title: e.target.value })}
         />
-        <span className="shrink-0 text-[11px] text-zinc-400">{members} nodes</span>
-        <button type="button" title="Ungroup (nodes are kept)" onClick={() => ungroup(id)} className="nodrag cursor-pointer rounded-md p-1 text-zinc-400 hover:bg-white/10 hover:text-white">
+        <span className="shrink-0 text-[11px] text-muted-foreground">{members} nodes</span>
+        <button type="button" title="Ungroup (nodes are kept)" onClick={() => ungroup(id)} className="nodrag cursor-pointer rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground">
           <Ungroup className="size-4" />
         </button>
       </div>

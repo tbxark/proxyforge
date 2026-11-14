@@ -2,15 +2,33 @@ export type JsonObject = Record<string, unknown>;
 
 export type NodeKind = 'proxy' | 'server' | 'direct' | 'warp' | 'relay' | 'deployHub' | 'exitHub' | 'split' | 'frame' | 'subscription';
 
-export type ProxyProtocol = 'trojan' | 'hysteria2' | 'anytls' | 'snell' | 'mixed' | 'socks';
+/** The protocols a server can run for clients (the Go side's clientProtocols). */
+export const CLIENT_PROTOCOLS = ['trojan', 'hysteria2', 'anytls', 'snell', 'vless', 'vmess', 'shadowsocks', 'tuic'] as const;
+export type ClientProtocol = (typeof CLIENT_PROTOCOLS)[number];
 
-export const PROXY_PROTOCOLS: readonly ProxyProtocol[] = ['trojan', 'hysteria2', 'anytls', 'snell', 'socks', 'mixed'];
+/** What a new subscription or exit group starts with: the protocols every client format carries. */
+export const DEFAULT_CLIENT_PROTOCOLS: readonly ClientProtocol[] = ['trojan', 'hysteria2', 'anytls', 'snell'];
+
+export type ProxyProtocol = ClientProtocol | 'mixed' | 'socks';
+
+export const PROXY_PROTOCOLS: readonly ProxyProtocol[] = [...CLIENT_PROTOCOLS, 'socks', 'mixed'];
+
+/** The ciphers of shadowsocks; the 2022 ones take a base64 key of a fixed size, the others any password. */
+export const SHADOWSOCKS_METHODS = ['2022-blake3-aes-128-gcm', '2022-blake3-aes-256-gcm', '2022-blake3-chacha20-poly1305', 'aes-128-gcm', 'aes-256-gcm', 'chacha20-ietf-poly1305'] as const;
+
+/** Protocols that identify their users by UUID (and so have one), and protocols that authenticate with a password. */
+export const usesUUID = (protocol: string) => protocol === 'vless' || protocol === 'vmess' || protocol === 'tuic';
+export const takesPassword = (protocol: string) => protocol !== 'vless' && protocol !== 'vmess';
 
 export interface ProxyData {
   protocol: ProxyProtocol;
   username: string;
-  /** Password; the PSK for snell (sing-box 1.14+ serves Snell v6 itself); unused by the local entries (mixed, socks), where username + password are an optional login. */
+  /** Password; the PSK for snell (sing-box 1.14+ serves Snell v6 itself) and the key of shadowsocks; unused by vless and vmess, and by the local entries (mixed, socks), where username + password are an optional login. */
   password: string;
+  /** The user id of vless, vmess and tuic. */
+  uuid?: string;
+  /** The cipher of shadowsocks. */
+  method?: string;
   /** Public ports: `443`, `989, 1989` or `9000-9005`. One inbound and one client node per port. */
   ports: string;
   /** Extra native sing-box inbound fields (advanced). */
@@ -74,15 +92,52 @@ export interface RelayData {
   /** sing-box urltest outbound tag, e.g. "ucloud-out". */
   name: string;
   /** Which of the connected servers' proxies join the group. */
-  protocols: Array<'trojan' | 'hysteria2' | 'anytls' | 'snell'>;
+  protocols: ClientProtocol[];
   /** urltest picks the fastest member automatically; selector leaves the choice to the client (first member by default). */
   mode: 'urltest' | 'selector';
 }
 
-/** Splits the nodes of the connected servers by the exit they use; each exit is an output that feeds a subscription. */
+/**
+ * How a split divides the nodes of the connected servers. Every output feeds a subscription, and its handle is
+ * `<mode>:<key>` (see splitHandle). The rule modes have one output per rule, plus `other` for the nodes no rule catches.
+ *  exit       where the traffic leaves: direct, WARP, an exit group
+ *  protocol   one output per protocol
+ *  transport  tcp and udp (snell and shadowsocks listen on both, so they are in both)
+ *  port       rules: port numbers or ranges, e.g. 443 or 8000-8999; the first matching rule wins
+ *  name       rules: glob patterns on the client node name, e.g. HK-*; the first matching rule wins
+ */
+export const SPLIT_MODES = ['exit', 'protocol', 'transport', 'port', 'name'] as const;
+export type SplitMode = (typeof SPLIT_MODES)[number];
+export const SPLIT_MODE_LABELS: Record<SplitMode, string> = {
+  exit: 'Exit',
+  protocol: 'Protocol',
+  transport: 'TCP / UDP',
+  port: 'Port rules',
+  name: 'Name rules',
+};
+
 export interface SplitData {
   /** Only a label on the canvas. */
   name: string;
+  /** How the nodes are divided; empty is `exit`. */
+  mode?: SplitMode;
+  /** The rules of the port and name modes, in order. */
+  rules?: string[];
+}
+
+/** The mode a split node divides by (an unset mode is the older split by exit). */
+export function splitModeOf(data: unknown): SplitMode {
+  return (data as Partial<SplitData> | undefined)?.mode ?? 'exit';
+}
+
+/** The handle of one output of a split: its mode, a colon, then the key (`exit:direct`, `protocol:trojan`, `port:` for other). */
+export function splitHandle(mode: SplitMode, key: string): string {
+  return `${mode}:${key}`;
+}
+
+/** Whether a handle is an output of a split that divides by the mode it has now. */
+export function isSplitOutput(data: unknown, handle: string): boolean {
+  return handle.startsWith(`${splitModeOf(data)}:`);
 }
 
 /**
@@ -149,7 +204,7 @@ export interface SubscriptionData {
   group: string;
   formats: Array<'singbox' | 'clash' | 'surge'>;
   /** Only nodes of these protocols are included. */
-  protocols: Array<'trojan' | 'hysteria2' | 'anytls' | 'snell'>;
+  protocols: ClientProtocol[];
   /** Nodes generated elsewhere, appended verbatim. */
   extra: ExtraNode[];
   /** Also write the subscription files: `<dir>/<group>.json|yaml|conf`. Empty writes nothing. */
@@ -228,12 +283,12 @@ export function defaultData<K extends NodeKind>(kind: K): NodeDataMap[K] {
     },
     direct: {},
     warp: { host: '127.0.0.1', port: 2080 },
-    relay: { name: 'relay-out', protocols: ['trojan', 'hysteria2', 'anytls', 'snell'], mode: 'urltest' },
+    relay: { name: 'relay-out', protocols: [...DEFAULT_CLIENT_PROTOCOLS], mode: 'urltest' },
     deployHub: { name: '' },
     exitHub: { name: '' },
     split: { name: '' },
     frame: { title: 'Group', width: 640, height: 420, collapsed: false },
-    subscription: { group: 'selfhost', formats: ['singbox', 'clash', 'surge'], protocols: ['trojan', 'hysteria2', 'anytls', 'snell'], extra: [], dir: '', autoWrite: false },
+    subscription: { group: 'selfhost', formats: ['singbox', 'clash', 'surge'], protocols: [...DEFAULT_CLIENT_PROTOCOLS], extra: [], dir: '', autoWrite: false },
   };
   return structuredClone(data[kind]);
 }
@@ -250,9 +305,6 @@ export function newId(kind: NodeKind, taken: Iterable<string> = []): string {
 export function newNode<K extends NodeKind>(kind: K, position = { x: 0, y: 0 }, taken: Iterable<string> = []): GraphNode<K> {
   return { id: newId(kind, taken), type: kind, position, data: defaultData(kind) };
 }
-
-/** Output handles of a group node start with this; the rest of the id names the exit. */
-export const EXIT_PREFIX = 'exit:';
 
 /**
  * The colour of every connection point. A wire may only join two points of the same colour, and a colour means one job
@@ -275,7 +327,7 @@ const HANDLE_TONES: Record<NodeKind, { in: Record<string, Tone>; out: Record<str
   deployHub: { in: { in: 'sky' }, out: { out: 'sky' } },
   exitHub: { in: { in: 'amber' }, out: { out: 'amber' } },
   // A group's exits are still a server's nodes, only narrowed to one exit, so they flow like the server's own output.
-  split: { in: { in: 'violet' }, out: { 'exit:*': 'violet' } },
+  split: { in: { in: 'violet' }, out: { '*': 'violet' } },
   // A frame only tidies the canvas: no connection points at all.
   frame: { in: {}, out: {} },
   subscription: { in: { in: 'violet' }, out: {} },
@@ -283,14 +335,15 @@ const HANDLE_TONES: Record<NodeKind, { in: Record<string, Tone>; out: Record<str
 
 export function handleTone(kind: NodeKind, direction: 'in' | 'out', handle: string): Tone {
   const table = HANDLE_TONES[kind][direction];
-  const tone = table[handle] ?? (handle.startsWith(EXIT_PREFIX) ? table[`${EXIT_PREFIX}*`] : undefined);
+  // `*` stands for every output of a split: they all have a colon in them (`<mode>:<key>`).
+  const tone = table[handle] ?? (handle.includes(':') ? table['*'] : undefined);
   if (!tone) throw new Error(`${kind} has no ${direction} handle "${handle}"`);
   return tone;
 }
 
-/** Handle ids a node kind can have, for tooling and tests (a group has one output per exit; `exit:direct` stands for them). */
+/** Handle ids a node kind can have, for tooling and tests (a split has one output per key; `exit:direct` stands for them). */
 export function handleIds(kind: NodeKind, direction: 'in' | 'out'): string[] {
-  return Object.keys(HANDLE_TONES[kind][direction]).map(id => (id === `${EXIT_PREFIX}*` ? `${EXIT_PREFIX}direct` : id));
+  return Object.keys(HANDLE_TONES[kind][direction]).map(id => (id === '*' ? splitHandle('exit', 'direct') : id));
 }
 
 /** Which handle pairs may be connected. */
@@ -313,8 +366,8 @@ export function canConnect(
     case 'server':
       if (sourceHandle === 'nodes') return into('subscription', 'in') || into('split', 'in');
       return false;
-    // A split hands over the nodes that use one exit: `exit:direct`, `exit:warp:<id>`, `exit:relay:<id>`.
-    case 'split': return sourceHandle.startsWith(EXIT_PREFIX) && into('subscription', 'in');
+    // A split hands over the nodes of one output, e.g. `exit:direct`, `protocol:trojan` or `port:8400`.
+    case 'split': return isSplitOutput(source.data, sourceHandle) && into('subscription', 'in');
     default: return false;
   }
 }

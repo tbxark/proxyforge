@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { NodeKind } from './index.ts';
+import type { NodeKind, SplitData, SplitMode } from './index.ts';
 import { canConnect, defaultData, handleIds, handleTone } from './index.ts';
 
 const KINDS: NodeKind[] = ['proxy', 'server', 'direct', 'warp', 'relay', 'deployHub', 'exitHub', 'split', 'frame', 'subscription'];
@@ -62,5 +62,24 @@ describe('connection points', () => {
   it('runs the exit group -> server wire left to right (the group points at its servers)', () => {
     expect(canConnect(node('relay'), 'members', node('server'), 'member')).toBe(true);
     expect(canConnect(node('server'), 'nodes', node('relay'), 'member')).toBe(false);
+  });
+});
+
+describe('split outputs', () => {
+  const split = (mode?: SplitMode) => ({ type: 'split' as const, data: { ...defaultData('split'), mode } as SplitData });
+
+  it('wires only the outputs of the mode the split divides by', () => {
+    expect(canConnect(split('protocol'), 'protocol:trojan', node('subscription'), 'in')).toBe(true);
+    expect(canConnect(split('protocol'), 'exit:direct', node('subscription'), 'in')).toBe(false); // left over from another mode
+    expect(canConnect(split(), 'exit:direct', node('subscription'), 'in')).toBe(true); // no mode is the split by exit
+    expect(canConnect(split('port'), 'port:', node('subscription'), 'in')).toBe(true); // Other
+    expect(canConnect(split('name'), 'name:HK-*', node('subscription'), 'in')).toBe(true);
+  });
+
+  it('colours every output like the server nodes it carries', () => {
+    const violet = handleTone('server', 'out', 'nodes');
+    for (const handle of ['exit:direct', 'exit:relay:relay-1', 'protocol:tuic', 'transport:udp', 'port:8400', 'port:', 'name:HK-*']) {
+      expect(handleTone('split', 'out', handle), handle).toBe(violet);
+    }
   });
 });

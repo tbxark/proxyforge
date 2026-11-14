@@ -4,14 +4,14 @@ import type { ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { ArrowRightToLine, Rocket, Cloud, Combine, Dices, Network, Rss, Server, ShieldCheck, Split, Waypoints } from 'lucide-react';
 import { Button } from '@/shared/ui/button';
-import { Input } from '@/shared/ui/input';
+import { Input, Textarea } from '@/shared/ui/input';
 import { Select } from '@/shared/ui/select';
 import { Switch } from '@/shared/ui/switch';
-import { CATEGORIES, CATEGORY_LABELS, CATEGORY_OF, PROXY_PROTOCOLS, SERVER_DEFAULTS, handleTone, hostName, parsePorts, isPort, transportsOf } from '@/features/graph/model/index.ts';
-import type { ExtraNode, HubData, NodeKind, SplitData, ProxyData, ProxyProtocol, RelayData, ServerData, SubscriptionData, WarpData } from '@/features/graph/model/index.ts';
+import { CATEGORIES, CATEGORY_LABELS, CATEGORY_OF, CLIENT_PROTOCOLS, PROXY_PROTOCOLS, SERVER_DEFAULTS, SHADOWSOCKS_METHODS, SPLIT_MODES, SPLIT_MODE_LABELS, handleTone, hostName, parsePorts, isPort, splitHandle, takesPassword, transportsOf, usesUUID } from '@/features/graph/model/index.ts';
+import type { ExtraNode, HubData, NodeKind, SplitData, SplitMode, ProxyData, ProxyProtocol, RelayData, ServerData, SubscriptionData, WarpData } from '@/features/graph/model/index.ts';
 import { cn } from '@/shared/lib/utils';
 import { toGraph, useGraphStore } from '@/features/graph/store/graph.ts';
-import { writeFiles } from '@/features/graph/api.ts';
+import { secret, writeFiles } from '@/features/graph/api.ts';
 import { toast } from 'sonner';
 import { useResultStore } from '@/features/graph/store/result.ts';
 import { useUiStore } from '@/features/graph/store/ui.ts';
@@ -29,8 +29,11 @@ function randomSecret(): string {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_');
 }
 
-const PROTOCOL_TITLES: Record<ProxyProtocol, string> = { trojan: 'Trojan', hysteria2: 'Hysteria2', anytls: 'AnyTLS', snell: 'Snell', socks: 'SOCKS5 (local)', mixed: 'Mixed (local, SOCKS5 + HTTP)' };
+const PROTOCOL_TITLES: Record<ProxyProtocol, string> = {
+  trojan: 'Trojan', hysteria2: 'Hysteria2', anytls: 'AnyTLS', snell: 'Snell', vless: 'VLESS', vmess: 'VMess', shadowsocks: 'Shadowsocks', tuic: 'TUIC', socks: 'SOCKS5 (local)', mixed: 'Mixed (local, SOCKS5 + HTTP)',
+};
 const PROTOCOL_OPTIONS = PROXY_PROTOCOLS.map(value => ({ value, label: PROTOCOL_TITLES[value] }));
+const SHADOWSOCKS_OPTIONS = SHADOWSOCKS_METHODS.map(value => ({ value, label: value }));
 
 // ---------------------------------------------------------------- proxy
 
@@ -44,7 +47,7 @@ function Transports({ protocol }: { protocol: ProxyData['protocol'] }) {
   const transports = transportsOf(protocol);
   return (
     <span className="inline-flex items-center gap-1" title={transports.length === 2 ? 'Listens on both TCP and UDP' : `Listens on ${transports[0]!.toUpperCase()} only`}>
-      {transports.map(t => <span key={t} className={cn('rounded-md border px-1.5 py-px font-mono text-[10px] font-semibold', TRANSPORT_STYLE[t])}>{t.toUpperCase()}</span>)}
+      {transports.map(t => <span key={t} className={cn('rounded-md border px-1.5 py-px font-mono text-[11px] font-semibold', TRANSPORT_STYLE[t])}>{t.toUpperCase()}</span>)}
     </span>
   );
 }
@@ -80,6 +83,10 @@ export function ProxyNode({ id, data, selected }: NodeProps) {
   const valid = ports.length > 0 && ports.every(isPort);
   const hasLogin = d.protocol === 'trojan' || d.protocol === 'anytls';
   const isLocal = d.protocol === 'mixed' || d.protocol === 'socks';
+  const isShadowsocks = d.protocol === 'shadowsocks';
+  const hasPassword = takesPassword(d.protocol);
+  // UUIDs and shadowsocks keys come from the backend, so their format is the one it validates.
+  const fromBackend = (kind: string, apply: (value: string) => void) => secret(kind).then(apply).catch(e => toast.error(e instanceof Error ? e.message : String(e)));
 
   return (
     <NodeShell
@@ -103,22 +110,50 @@ export function ProxyNode({ id, data, selected }: NodeProps) {
           <PortsInput value={d.ports} onCommit={value => update({ ports: value })} />
         </Field>
       </div>
-      <div className={cn('grid gap-2.5', hasLogin || isLocal ? 'grid-cols-[0.8fr_1.2fr]' : 'grid-cols-1')}>
-        {(hasLogin || isLocal) && (
-          <Field label="Username">
-            <Input value={d.username} placeholder="Optional" onChange={e => update({ username: e.target.value })} />
-          </Field>
-        )}
-        <Field label={d.protocol === 'snell' ? 'PSK' : isLocal ? 'Password (optional)' : 'Password'}>
+      {usesUUID(d.protocol) && (
+        <Field label="UUID">
           <div className="flex gap-1.5">
-            <Input className="font-mono" value={d.password} spellCheck={false} onChange={e => update({ password: e.target.value })} />
-            <Button variant="outline" size="icon-sm" title="Generate random value" onClick={() => update({ password: randomSecret() })}>
+            <Input className="font-mono" value={d.uuid ?? ''} placeholder="123e4567-e89b-42d3-a456-426614174000" spellCheck={false} onChange={e => update({ uuid: e.target.value })} />
+            <Button variant="outline" size="icon-sm" title="Generate a UUID" onClick={() => fromBackend('uuid', uuid => update({ uuid }))}>
               <Dices />
             </Button>
           </div>
         </Field>
-      </div>
-      <div className="-mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] leading-snug text-muted-foreground">
+      )}
+      {(hasLogin || isLocal || hasPassword) && (
+        <div className={cn('grid gap-2.5', hasLogin || isLocal || isShadowsocks ? 'grid-cols-[0.8fr_1.2fr]' : 'grid-cols-1')}>
+          {(hasLogin || isLocal) && (
+            <Field label="Username">
+              <Input value={d.username} placeholder="Optional" onChange={e => update({ username: e.target.value })} />
+            </Field>
+          )}
+          {isShadowsocks && (
+            <Field label="Cipher">
+              <Select value={d.method ?? ''} options={SHADOWSOCKS_OPTIONS} onValueChange={method => update({ method })} />
+            </Field>
+          )}
+          {hasPassword && (
+            <Field label={d.protocol === 'snell' ? 'PSK' : isShadowsocks ? 'Key' : isLocal ? 'Password (optional)' : 'Password'}>
+              <div className="flex gap-1.5">
+                <Input className="font-mono" value={d.password} spellCheck={false} onChange={e => update({ password: e.target.value })} />
+                <Button
+                  variant="outline"
+                  size="icon-sm"
+                  title={isShadowsocks ? 'Generate a key for the cipher' : 'Generate random value'}
+                  onClick={() => {
+                    if (!isShadowsocks) update({ password: randomSecret() });
+                    else if (d.method) fromBackend(d.method, password => update({ password }));
+                    else toast.error('Pick a cipher first');
+                  }}
+                >
+                  <Dices />
+                </Button>
+              </div>
+            </Field>
+          )}
+        </div>
+      )}
+      <div className="-mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-snug text-muted-foreground">
         <Transports protocol={d.protocol} />
         {valid
           ? <span className="font-mono">Uses {transportsOf(d.protocol).flatMap(t => ports.map(p => `${p}/${t}`)).slice(0, 8).join(' ')}{ports.length * transportsOf(d.protocol).length > 8 && ' …'}{isLocal && ' (local only)'}</span>
@@ -136,7 +171,7 @@ export function ProxyNode({ id, data, selected }: NodeProps) {
           label="Extra sing-box inbound fields"
           rows={4}
           value={d.options}
-          hint={d.protocol === 'snell' ? 'e.g. { "mode": "unshaped" } (needs sing-box 1.14+)' : isLocal ? 'Listens on 127.0.0.1 only and the firewall is not opened. Changing listen exposes the port: open it yourself and set a password' : 'Overrides defaults, e.g. up_mbps, multiplex'}
+          hint={d.protocol === 'snell' ? 'e.g. { "mode": "unshaped" } (needs sing-box 1.14+)' : isShadowsocks ? 'Only for the cipher and key above, e.g. { "network": "tcp" } (sing-box 1.14+)' : isLocal ? 'Listens on 127.0.0.1 only and the firewall is not opened. Changing listen exposes the port: open it yourself and set a password' : 'Overrides defaults, e.g. up_mbps, multiplex'}
           onChange={value => update({ options: value as ProxyData['options'] })}
         />
       </Advanced>
@@ -258,7 +293,7 @@ export function ServerNode({ id, data, selected }: NodeProps) {
       width={340}
       dimmed={!d.enabled}
       headerExtra={(
-        <label className="mr-1 flex cursor-pointer items-center gap-1.5 text-[10px] text-zinc-400" title={d.enabled ? 'Disable: keep the config, but do not generate, deploy, or include in subscriptions' : 'Enable'}>
+        <label className="mr-1 flex cursor-pointer items-center gap-1.5 text-[11px] text-muted-foreground" title={d.enabled ? 'Disable: keep the config, but do not generate, deploy, or include in subscriptions' : 'Enable'}>
           {d.enabled ? 'Enabled' : 'Disabled'}
           <Switch checked={d.enabled} onCheckedChange={enabled => update({ enabled })} />
         </label>
@@ -293,11 +328,11 @@ export function ServerNode({ id, data, selected }: NodeProps) {
         <Input className="font-mono" value={d.ip} placeholder="203.0.113.10" spellCheck={false} onChange={e => update({ ip: e.target.value })} />
       </Field>
       {occupied.length > 0 && (
-        <div className="flex flex-col gap-1 rounded-lg bg-white/[0.03] px-2.5 py-1.5">
-          <span className="text-[10px] text-muted-foreground">Ports in use (TCP and UDP do not conflict)</span>
+        <div className="flex flex-col gap-1 rounded-lg bg-muted/30 px-2.5 py-1.5">
+          <span className="text-[11px] text-muted-foreground">Ports in use (TCP and UDP do not conflict)</span>
           <div className="flex flex-wrap gap-1">
             {occupied.map(item => (
-              <span key={item} className={cn('rounded-md border px-1.5 py-px font-mono text-[10px]', item.endsWith('/udp') ? TRANSPORT_STYLE.udp : TRANSPORT_STYLE.tcp)}>{item}</span>
+              <span key={item} className={cn('rounded-md border px-1.5 py-px font-mono text-[11px]', item.endsWith('/udp') ? TRANSPORT_STYLE.udp : TRANSPORT_STYLE.tcp)}>{item}</span>
             ))}
           </div>
         </div>
@@ -325,9 +360,9 @@ export function ServerNode({ id, data, selected }: NodeProps) {
         </Field>
         {endpoints.length > 0 && (
           <div className="flex flex-col gap-0.5 rounded-lg bg-emerald-500/5 px-2.5 py-1.5">
-            <span className="text-[10px] text-emerald-300/80">Client endpoints</span>
-            {endpoints.slice(0, 8).map(item => <span key={item} className="truncate font-mono text-[10px] text-emerald-200/90" title={item}>{item}</span>)}
-            {endpoints.length > 8 && <span className="text-[10px] text-zinc-500">…{endpoints.length} total</span>}
+            <span className="text-[11px] text-emerald-300/80">Client endpoints</span>
+            {endpoints.slice(0, 8).map(item => <span key={item} className="truncate font-mono text-[11px] text-emerald-200/90" title={item}>{item}</span>)}
+            {endpoints.length > 8 && <span className="text-[11px] text-muted-foreground/70">…{endpoints.length} total</span>}
           </div>
         )}
         <label className="flex items-center justify-between gap-2">
@@ -357,7 +392,7 @@ export function DirectNode({ id, selected }: NodeProps) {
       width={260}
       inputs={[{ id: 'in', label: 'Proxies using this egress', tone: handleTone('direct', 'in', 'in') }]}
     >
-      <p className="text-[10px] leading-snug text-muted-foreground">No other proxy in between. Proxies with no egress connected are direct by default; connecting here just makes that explicit, for use in sets and splits.</p>
+      <p className="text-[11px] leading-snug text-muted-foreground">No other proxy in between. Proxies with no egress connected are direct by default; connecting here just makes that explicit, for use in sets and splits.</p>
     </NodeShell>
   );
 }
@@ -379,7 +414,7 @@ export function WarpNode({ id, data, selected }: NodeProps) {
   );
 }
 
-const RELAY_PROTOCOLS: RelayData['protocols'] = ['trojan', 'hysteria2', 'anytls', 'snell'];
+const RELAY_PROTOCOLS = CLIENT_PROTOCOLS;
 const RELAY_MODES = [
   { value: 'urltest' as const, label: 'Auto, fastest (urltest)' },
   { value: 'selector' as const, label: 'Manual (selector)' },
@@ -426,14 +461,14 @@ export function RelayNode({ id, data, selected }: NodeProps) {
           })}
         </div>
       </Field>
-      <div className="flex flex-col gap-1 rounded-lg bg-white/[0.03] px-2.5 py-1.5">
-        <span className="text-[10px] text-muted-foreground">Members = nodes on connected servers that do not go through an exit group (one per port)</span>
+      <div className="flex flex-col gap-1 rounded-lg bg-muted/30 px-2.5 py-1.5">
+        <span className="text-[11px] text-muted-foreground">Members = nodes on connected servers that do not go through an exit group (one per port)</span>
         {members.length === 0
-          ? <span className="text-[10px] text-zinc-500">Connect “Member servers” to a server’s “Used by exit group”</span>
+          ? <span className="text-[11px] text-muted-foreground/70">Connect “Member servers” to a server’s “Used by exit group”</span>
           : members.map(m => (
-              <span key={m.server} className={cn('font-mono text-[11px]', m.nodes === 0 ? 'text-red-300' : 'text-zinc-300')}>{m.server} · {m.nodes} nodes</span>
+              <span key={m.server} className={cn('font-mono text-[11px]', m.nodes === 0 ? 'text-red-300' : 'text-foreground/80')}>{m.server} · {m.nodes} nodes</span>
             ))}
-        {members.length > 0 && <span className="text-[10px] text-muted-foreground">{total} total</span>}
+        {members.length > 0 && <span className="text-[11px] text-muted-foreground">{total} total</span>}
       </div>
     </NodeShell>
   );
@@ -464,7 +499,7 @@ export function DeployHubNode({ id, data, selected }: NodeProps) {
       <Field label="Name (optional)">
         <Input value={d.name} placeholder="Deploy set" onChange={e => update({ name: e.target.value })} />
       </Field>
-      <p className="text-[10px] leading-snug text-muted-foreground">Connect proxies’ “Deploy” output here, and connect the set to servers: every proxy in the set deploys to those servers.</p>
+      <p className="text-[11px] leading-snug text-muted-foreground">Connect proxies’ “Deploy” output here, and connect the set to servers: every proxy in the set deploys to those servers.</p>
     </NodeShell>
   );
 }
@@ -492,7 +527,7 @@ export function ExitHubNode({ id, data, selected }: NodeProps) {
       <Field label="Name (optional)">
         <Input value={d.name} placeholder="Exit set" onChange={e => update({ name: e.target.value })} />
       </Field>
-      <p className="text-[10px] leading-snug text-muted-foreground">Connect proxies’ “Egress” output here, and connect the set to Direct / WARP / exit group. Proxies that go direct need no egress connection.</p>
+      <p className="text-[11px] leading-snug text-muted-foreground">Connect proxies’ “Egress” output here, and connect the set to Direct / WARP / exit group. Proxies that go direct need no egress connection.</p>
     </NodeShell>
   );
 }
@@ -518,39 +553,103 @@ function useExits(): Array<{ key: string; label: string }> {
   });
 }
 
+const SPLIT_MODE_OPTIONS = SPLIT_MODES.map(value => ({ value, label: SPLIT_MODE_LABELS[value] }));
+
+const SPLIT_HINTS: Record<SplitMode, string> = {
+  exit: 'One output per exit. Connect the exits you need to a “Client subscription”, which then contains only the nodes going through that exit. Unconnected outputs are not published.',
+  protocol: 'One output per protocol. Connect the ones you need to a subscription.',
+  transport: 'One output for TCP and one for UDP. Snell and Shadowsocks listen on both, so they are in both.',
+  port: 'Each rule is an output; Other takes the nodes no rule matches. A node goes to the first rule that matches its port.',
+  name: 'Each rule is an output; Other takes the rest. Patterns use * and ? and match the client node name (e.g. HK-*). A node goes to the first rule that matches.',
+};
+
+/** The outputs a split of this mode has, as the canvas draws them (the backend's preview has the same keys). */
+function splitOutputs(mode: SplitMode, rules: string[], exits: Array<{ key: string; label: string }>): Array<{ key: string; label: string }> {
+  switch (mode) {
+    case 'exit': return exits;
+    case 'protocol': return CLIENT_PROTOCOLS.map(protocol => ({ key: protocol, label: PROTOCOL_TITLES[protocol] }));
+    case 'transport': return [{ key: 'tcp', label: 'TCP' }, { key: 'udp', label: 'UDP' }];
+    default: return [...new Set(rules)].map(rule => ({ key: rule, label: rule })).concat({ key: '', label: 'Other' });
+  }
+}
+
+/** Rules, one per line. Like the ports box, edits are committed on blur, so a half-typed pattern does not rewire anything. */
+function RulesInput({ value, placeholder, onCommit }: { value: string[]; placeholder: string; onCommit: (rules: string[]) => void }) {
+  const text = value.join('\n');
+  const [draft, setDraft] = useState(text);
+  useEffect(() => setDraft(text), [text]);
+  return (
+    <Textarea
+      rows={3}
+      value={draft}
+      placeholder={placeholder}
+      spellCheck={false}
+      onChange={e => setDraft(e.target.value)}
+      onBlur={() => {
+        const rules = draft.split('\n').map(rule => rule.trim()).filter(Boolean);
+        if (rules.join('\n') !== text) onCommit(rules);
+        setDraft(rules.join('\n'));
+      }}
+    />
+  );
+}
+
 export function SplitNode({ id, data, selected }: NodeProps) {
   const d = data as unknown as SplitData;
   const update = useUpdate<SplitData>(id);
+  const mode = d.mode ?? 'exit';
+  const rules = d.rules ?? [];
   const exits = useExits();
+  const outputs = splitOutputs(mode, rules, exits);
   const info = useResultStore(s => s.result.groups.find(g => g.nodeId === id)); // a stable reference (or undefined)
-  const counts = info?.exits ?? [];
+  const counted = (key: string) => info?.outputs.find(o => o.key === key)?.nodes ?? 0;
   const servers = useGraphStore(useShallow(s => s.edges.filter(e => e.target === id).map((e) => {
     const server = s.nodes.find(n => n.id === e.source)?.data as unknown as ServerData | undefined;
     return `${server?.name || '?'}${server?.enabled === false ? ' (disabled)' : ''}`;
   })));
+  const modeLabel = SPLIT_MODE_LABELS[mode].toLowerCase();
   return (
     <NodeShell
       id={id}
-      title={d.name || 'Split by egress'}
-      subtitle="Splits the nodes of connected servers by egress"
+      title={d.name || `Split by ${modeLabel}`}
+      subtitle={`Splits the nodes of connected servers by ${modeLabel}`}
       icon={<Split />}
       kind="split"
       selected={selected}
       width={280}
       inputs={[{ id: 'in', label: 'Client nodes', tone: handleTone('split', 'in', 'in') }]}
-      outputs={exits.map(exit => ({
-        id: `exit:${exit.key}`,
-        label: `${exit.label} · ${counts.find(c => c.key === exit.key)?.nodes ?? 0} nodes`,
-        tone: handleTone('split', 'out', `exit:${exit.key}`),
+      outputs={outputs.map(out => ({
+        id: splitHandle(mode, out.key),
+        label: `${out.label} · ${counted(out.key)} nodes`,
+        tone: handleTone('split', 'out', splitHandle(mode, out.key)),
       }))}
     >
       <Field label="Name (optional)">
-        <Input value={d.name} placeholder="Split by egress" onChange={e => update({ name: e.target.value })} />
+        <Input value={d.name} placeholder={`Split by ${modeLabel}`} onChange={e => update({ name: e.target.value })} />
       </Field>
-      <p className="text-[10px] leading-snug text-muted-foreground">
-        {servers.length === 0 ? 'Connect servers first.' : <>From <span className="font-mono text-zinc-300">{servers.join(' ')}</span>.</>}
-        One output per egress: connect the egresses you need to a “Client subscription”, and that subscription contains only the nodes going through that egress. Unconnected egresses are not published.
+      <Field label="Divide by">
+        <Select value={mode} options={SPLIT_MODE_OPTIONS} onValueChange={m => update({ mode: m })} />
+      </Field>
+      {(mode === 'port' || mode === 'name') && (
+        <Field label="Rules, one per line (first match wins)">
+          <RulesInput value={rules} placeholder={mode === 'port' ? '443\n8000-8999' : 'HK-*\n*-Trojan-*'} onCommit={list => update({ rules: list })} />
+        </Field>
+      )}
+      <p className="text-[11px] leading-snug text-muted-foreground">
+        {servers.length === 0 ? 'Connect servers first.' : <>From <span className="font-mono text-foreground/80">{servers.join(' ')}</span>.</>} {SPLIT_HINTS[mode]}
       </p>
+      {info && (
+        <Advanced title="Preview: the nodes in each output">
+          <div className="flex flex-col gap-2">
+            {info.outputs.map(out => (
+              <div key={out.handle}>
+                <div className="text-[11px] font-medium">{out.label} <span className="font-normal text-muted-foreground">· {out.nodes}</span></div>
+                {out.names.length > 0 && <div className="break-all font-mono text-[10.5px] leading-snug text-muted-foreground">{out.names.join(', ')}</div>}
+              </div>
+            ))}
+          </div>
+        </Advanced>
+      )}
     </NodeShell>
   );
 }
@@ -563,7 +662,7 @@ function ServerOutput({ id, name, data }: { id: string; name: string; data: Serv
   return (
     <>
       {open && open.ports.length > 0 && (
-        <p className="text-[10px] leading-snug text-amber-200/90"><span className="font-semibold">Opened on deploy (ufw): </span><span className="font-mono">{open.ports.join(' ')}</span><span className="text-muted-foreground">; 22/80/443 untouched</span></p>
+        <p className="text-[11px] leading-snug text-amber-200/90"><span className="font-semibold">Opened on deploy (ufw): </span><span className="font-mono">{open.ports.join(' ')}</span><span className="text-muted-foreground">; 22/80/443 untouched</span></p>
       )}
       <OutputFiles id={id} data={data} hint={<>Writes <code>&lt;dir&gt;/config.json</code>; <code>~</code> is the home directory, relative paths start from <code>~/.config/proxygen</code></>} />
     </>
@@ -618,8 +717,8 @@ export function SubscriptionNode({ id, data, selected }: NodeProps) {
       <Field label="Group name" hint="Output file, e.g. client/sing-box/<group>.json">
         <Input className="font-mono" value={d.group} spellCheck={false} onChange={e => update({ group: e.target.value })} />
       </Field>
-      <p className="-mt-1 text-[10px] leading-snug text-muted-foreground">
-        {servers.length === 0 ? 'Connect servers: the subscription includes all nodes on the connected servers' : <>Includes nodes on <span className="font-mono text-zinc-300">{servers.join(' ')}</span></>}
+      <p className="-mt-1 text-[11px] leading-snug text-muted-foreground">
+        {servers.length === 0 ? 'Connect servers: the subscription includes all nodes on the connected servers' : <>Includes nodes on <span className="font-mono text-foreground/80">{servers.join(' ')}</span></>}
       </p>
       <Field label="Protocols">
         <div className="flex flex-wrap gap-1.5">
@@ -683,7 +782,7 @@ export const NODE_TYPES = {
 };
 
 export const NODE_META = {
-  proxy: { label: 'Proxy', icon: ShieldCheck, hint: 'trojan / hysteria2 / anytls / snell' },
+  proxy: { label: 'Proxy', icon: ShieldCheck, hint: 'trojan / hysteria2 / anytls / snell / vless / vmess / shadowsocks / tuic' },
   server: { label: 'Server', icon: Server, hint: 'IP + domain or wildcard domain' },
   direct: { label: 'Direct egress', icon: ArrowRightToLine, hint: 'Connects out directly from the server' },
   warp: { label: 'WARP egress', icon: Cloud, hint: 'socks5 egress' },

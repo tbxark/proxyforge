@@ -1,5 +1,5 @@
 import { Background, BackgroundVariant, Controls, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow } from '@xyflow/react';
-import { ChevronDown, Copy, Eye, FileJson, HardDriveDownload, Loader2, Plus, RefreshCw } from 'lucide-react';
+import { ChevronDown, Copy, Eye, FileCog, HardDriveDownload, Loader2, Plus, RefreshCw } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Toaster, toast } from 'sonner';
@@ -83,7 +83,7 @@ function AddMenu() {
       <DropdownMenuContent align="start" className="w-64">
         {ADD_MENU.map(item => (
           <DropdownMenuItem key={item.kind} onSelect={() => add(item.kind)}>
-            <item.icon /><span className="flex-1">{item.label}</span><span className="text-[10px] text-muted-foreground">{item.hint}</span>
+            <item.icon /><span className="flex-1">{item.label}</span><span className="text-[11px] text-muted-foreground">{item.hint}</span>
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
@@ -101,7 +101,6 @@ function PreviewBody() {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-4">
       <div className="flex items-center gap-2">
-        <h2 className="text-xs font-medium">Preview</h2>
         {previewBusy && <Loader2 className="size-3 animate-spin text-sky-400" />}
         <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground" title={output && preview ? `${preview.dir}/${output.path}` : undefined}>{output && preview ? `${preview.dir}/${output.path}` : ''}</span>
         {output?.content && <Button variant="outline" size="icon-sm" title="Copy" onClick={() => { void navigator.clipboard.writeText(output.content); toast.success('Copied'); }}><Copy /></Button>}
@@ -111,7 +110,7 @@ function PreviewBody() {
       {preview && preview.fetched.length > 0 && (
         <ul className="flex flex-col gap-1">
           {preview.fetched.map(f => (
-            <li key={f.url} className="flex items-center gap-2 text-[10px]">
+            <li key={f.url} className="flex items-center gap-2 text-[11px]">
               <Badge variant={f.error ? 'destructive' : 'secondary'}>{f.error ? 'Failed' : f.source === 'cache' ? 'Cached' : 'Fetched'}</Badge>
               <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground" title={f.error ?? f.url}>{f.error ? `${f.url} — ${f.error}` : f.url}</span>
             </li>
@@ -137,20 +136,22 @@ function OutputBody() {
             <Input className="font-mono" value={dir} spellCheck={false} placeholder="Blank: ~/.config/proxygen/out/configs" title="Where written files go; ~ is your home, relative paths resolve against ~/.config/proxygen" onChange={e => setDir(e.target.value)} />
           </Field>
           <Button size="sm" className="self-start" disabled={!hasConfigs} onClick={() => void write()}><HardDriveDownload />Write to disk</Button>
-          <p className="text-[10px] leading-snug text-muted-foreground">Saves the canvas first, then writes every config node’s file. Nothing is written when a config fails to render.</p>
+          <p className="text-[11px] leading-snug text-muted-foreground">Saves the canvas first, then writes every config node’s file. Nothing is written when a config fails to render.</p>
         </>
       )}
     </div>
   );
 }
 
+// “Write” rather than “Output”: this tab writes the files to disk, the graph page's “Output” tab lists generated files.
 const TABS: InspectorTabDef[] = [
   { id: 'preview', label: 'Preview', icon: Eye },
-  { id: 'output', label: 'Output', icon: FileJson },
+  { id: 'output', label: 'Write', icon: HardDriveDownload },
 ];
 
 function Page() {
   const { status, error, refresh, previewBusy, load } = useConfigsStore(useShallow(s => ({ status: s.status, error: s.error, refresh: s.refresh, previewBusy: s.previewBusy, load: s.load })));
+  const empty = useConfigsStore(s => s.nodes.length === 0);
   // The page's one inspector, like the graph page's: opening a tab replaces the one shown.
   const [tab, setTab] = useState<string | null>('preview');
   const toggle = (id: string) => setTab(current => (current === id ? null : id));
@@ -183,6 +184,18 @@ function Page() {
             <div className="absolute inset-0">
               <Canvas />
             </div>
+            {empty && (
+              <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+                <div className="pointer-events-auto flex max-w-sm flex-col items-center gap-2 rounded-2xl border bg-card/90 p-8 text-center shadow-2xl backdrop-blur">
+                  <div className="flex size-10 items-center justify-center rounded-xl bg-violet-500/15 text-violet-300"><FileCog className="size-5" /></div>
+                  <h2 className="text-sm font-semibold">No configs yet</h2>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Add a Config node and pick a template. Wire subscription links, rules or text into its slots, and the rendered file shows in Preview.
+                  </p>
+                  <div className="mt-2"><AddMenu /></div>
+                </div>
+              </div>
+            )}
           </div>
           {tab && (
             <Inspector title={TABS.find(t => t.id === tab)?.label ?? ''} onClose={() => setTab(null)}>
