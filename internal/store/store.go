@@ -8,7 +8,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/tbxark/proxy/internal/core"
+	"github.com/tbxark/proxy/internal/configs"
+	"github.com/tbxark/proxy/internal/graph"
 )
 
 // Home is the directory holding everything proxygen saves: ~/.config/proxygen, or $PROXYGEN_HOME when set.
@@ -42,7 +43,7 @@ func Revision(path string) string {
 func Exists(path string) bool { return Revision(path) != "missing" }
 
 // Read loads and normalises the graph file.
-func Read(path string) (*core.Graph, error) {
+func Read(path string) (*graph.Graph, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("graph file not found: %s (start the web UI with \"proxygen serve\" and draw one)", path)
@@ -50,7 +51,7 @@ func Read(path string) (*core.Graph, error) {
 	if err != nil {
 		return nil, err
 	}
-	g, err := core.ParseGraph(data)
+	g, err := graph.ParseGraph(data)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -58,29 +59,29 @@ func Read(path string) (*core.Graph, error) {
 }
 
 // ReadOrEmpty is Read, except that a missing file is an empty graph.
-func ReadOrEmpty(path string) (*core.Graph, error) {
+func ReadOrEmpty(path string) (*graph.Graph, error) {
 	if !Exists(path) {
-		return core.EmptyGraph(), nil
+		return graph.EmptyGraph(), nil
 	}
 	return Read(path)
 }
 
 // Write replaces the file atomically. It holds passwords, so the directory and the file are owner-only.
-func Write(path string, g *core.Graph) error { return writeFile(path, core.FormatGraph(g)) }
+func Write(path string, g *graph.Graph) error { return writeFile(path, graph.FormatGraph(g)) }
 
 // ConfigsPath is the configs file (templates and the canvas that fills them) inside home.
 func ConfigsPath(home string) string { return filepath.Join(home, "configs.json") }
 
 // ReadConfigs loads the configs file; a missing file is an empty canvas.
-func ReadConfigs(path string) (*core.ConfigSet, error) {
+func ReadConfigs(path string) (*configs.ConfigSet, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return core.EmptyConfigs(), nil
+		return configs.EmptyConfigs(), nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	set, err := core.ParseConfigs(data)
+	set, err := configs.ParseConfigs(data)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -88,12 +89,12 @@ func ReadConfigs(path string) (*core.ConfigSet, error) {
 }
 
 // WriteConfigs replaces the configs file atomically. Templates and links can hold addresses and secrets: owner-only.
-func WriteConfigs(path string, set *core.ConfigSet) error {
-	return writeFile(path, core.FormatConfigs(set))
+func WriteConfigs(path string, set *configs.ConfigSet) error {
+	return writeFile(path, configs.FormatConfigs(set))
 }
 
 // ConfigsDir is the directory the configs are written to: the set's own `dir`, or `out/configs` in home.
-func ConfigsDir(set *core.ConfigSet, home string) (string, error) {
+func ConfigsDir(set *configs.ConfigSet, home string) (string, error) {
 	if set.Dir == "" {
 		return filepath.Join(OutDir(home), "configs"), nil
 	}
@@ -108,7 +109,7 @@ var ErrRender = errors.New("config did not render")
 
 // WriteConfigOutputs puts the rendered configs in dir. Nothing is written when one of them failed to render, so a
 // half-broken set never replaces good files.
-func WriteConfigOutputs(outputs []core.ConfigOutput, dir string) ([]string, error) {
+func WriteConfigOutputs(outputs []configs.ConfigOutput, dir string) ([]string, error) {
 	for _, o := range outputs {
 		if o.Error != "" {
 			return nil, fmt.Errorf("%s: %s: %w", o.Name, o.Error, ErrRender)

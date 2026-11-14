@@ -69,3 +69,17 @@ func TestFetcherRefusesAddressesThatAreNotHTTP(t *testing.T) {
 		}
 	}
 }
+
+func TestFetcherStillReturnsAnAnswerItCouldNotKeep(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("fresh")) }))
+	defer srv.Close()
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := &Fetcher{Dir: filepath.Join(blocker, "cache")} // a directory cannot be made inside a file
+	got := f.Fetch(context.Background(), []string{srv.URL}, FetchAuto)[srv.URL]
+	if got.Error != "" || string(got.Body) != "fresh" || got.Source != "network" {
+		t.Errorf("a cache that cannot be written must not lose the answer: %+v", got)
+	}
+}

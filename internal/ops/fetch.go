@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -16,7 +17,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tbxark/proxy/internal/core"
+	"github.com/tbxark/proxy/internal/atomicfile"
+	"github.com/tbxark/proxy/internal/configs"
 )
 
 // FetchMode says where a link's content comes from.
@@ -54,8 +56,8 @@ func (f *Fetcher) cachePath(link string) string {
 }
 
 // Fetch gets each URL once. A link that cannot be had is reported in its entry, not as an error of the whole.
-func (f *Fetcher) Fetch(ctx context.Context, urls []string, mode FetchMode) map[string]core.Fetched {
-	out := map[string]core.Fetched{}
+func (f *Fetcher) Fetch(ctx context.Context, urls []string, mode FetchMode) map[string]configs.Fetched {
+	out := map[string]configs.Fetched{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for _, link := range slices.Compact(slices.Sorted(slices.Values(urls))) {
@@ -70,28 +72,32 @@ func (f *Fetcher) Fetch(ctx context.Context, urls []string, mode FetchMode) map[
 	return out
 }
 
-func (f *Fetcher) fetchOne(ctx context.Context, link string, mode FetchMode) core.Fetched {
+func (f *Fetcher) fetchOne(ctx context.Context, link string, mode FetchMode) configs.Fetched {
 	if mode != FetchRefresh && f.Dir != "" {
-		switch body, err := os.ReadFile(f.cachePath(link)); {
+		body, err := os.ReadFile(f.cachePath(link))
+		switch {
 		case err == nil:
-			return core.Fetched{URL: link, Body: body, Source: "cache"}
-		case !errors.Is(err, fs.ErrNotExist):
-			return core.Fetched{URL: link, Error: err.Error()}
+			return configs.Fetched{URL: link, Body: body, Source: "cache"}
+		case !errors.Is(err, fs.ErrNotExist) && mode == FetchOffline:
+			return configs.Fetched{URL: link, Error: "reading what was kept: " + err.Error()}
 		}
+		// Anything else that goes wrong with the cache only means there is nothing kept: go to the network.
 	}
 	if mode == FetchOffline {
-		return core.Fetched{URL: link, Error: "not fetched yet, and offline"}
+		return configs.Fetched{URL: link, Error: "not fetched yet, and offline"}
 	}
 	body, err := f.get(ctx, link)
 	if err != nil {
-		return core.Fetched{URL: link, Error: err.Error()}
+		return configs.Fetched{URL: link, Error: err.Error()}
 	}
+	// Links can carry credentials in their answers, so the cache is owner-only. Failing to keep an answer does not make
+	// it any less good: it is used this time, and the next preview just fetches it again.
 	if f.Dir != "" {
-		if err := writeCache(f.cachePath(link), body); err != nil {
-			return core.Fetched{URL: link, Error: "keeping the answer: " + err.Error()}
+		if err := atomicfile.Write(f.cachePath(link), body, 0o600); err != nil {
+			slog.Warn("could not keep a fetched subscription", "url", link, "err", err)
 		}
 	}
-	return core.Fetched{URL: link, Body: body, Source: "network"}
+	return configs.Fetched{URL: link, Body: body, Source: "network"}
 }
 
 func (f *Fetcher) get(ctx context.Context, link string) ([]byte, error) {
@@ -119,28 +125,4 @@ func (f *Fetcher) get(ctx context.Context, link string) ([]byte, error) {
 		return nil, fmt.Errorf("the answer is larger than %d MB", maxFetchBody>>20)
 	}
 	return body, nil
-}
-
-// writeCache replaces the file atomically; links can carry credentials in their answers, so owner-only.
-func writeCache(path string, body []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	temp, err := os.CreateTemp(filepath.Dir(path), ".fetch-*.tmp")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(temp.Name())
-	if _, err := temp.Write(body); err != nil {
-		temp.Close()
-		return err
-	}
-	if err := temp.Chmod(0o600); err != nil {
-		temp.Close()
-		return err
-	}
-	if err := temp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(temp.Name(), path)
 }

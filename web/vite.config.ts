@@ -10,11 +10,13 @@ const backend = process.env.PROXYGEN_API ?? 'http://127.0.0.1:8787';
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   base: './',
+  // The build is embedded into the Go binary (internal/webui); Vite only empties a directory outside the project when told to.
+  build: { outDir: fileURLToPath(new URL('../internal/webui/dist', import.meta.url)), emptyOutDir: true },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   server: {
     proxy: { '/api': { target: backend } },
   },
   test: {
-    include: ['test/**/*.test.ts'],
+    include: ['src/**/*.test.ts'],
   },
 });

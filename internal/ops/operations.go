@@ -2,10 +2,13 @@ package ops
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
-	"github.com/tbxark/proxy/internal/core"
+	"github.com/tbxark/proxy/internal/deploy"
+	"github.com/tbxark/proxy/internal/graph"
 )
 
 // The deploy / rollback / firewall workflows, shared by the CLI and the web server. They never print: they emit
@@ -92,13 +95,13 @@ type JobEvent struct {
 type Deps struct {
 	RemoteFor func(ssh string) Remote
 	// Probe tests nodes through a local sing-box; it fails when sing-box is not available.
-	Probe          func(ctx context.Context, nodes []core.ClientNode) ([]ProbeResult, error)
+	Probe          func(ctx context.Context, nodes []graph.ClientNode) ([]ProbeResult, error)
 	SettleSeconds  float64
 	ObserveSeconds float64
 }
 
 // SelectDeployments picks the deployments named in `names` (all when empty).
-func SelectDeployments(result *core.CompileResult, names []string) ([]core.Deployment, error) {
+func SelectDeployments(result *graph.CompileResult, names []string) ([]graph.Deployment, error) {
 	var wanted []string
 	for _, n := range names {
 		if n = strings.ToLower(strings.TrimSpace(n)); n != "" {
@@ -110,21 +113,17 @@ func SelectDeployments(result *core.CompileResult, names []string) ([]core.Deplo
 		known[i] = d.Server
 	}
 	for _, name := range wanted {
-		found := false
-		for _, k := range known {
-			found = found || strings.ToLower(k) == name
-		}
-		if !found {
+		if !slices.ContainsFunc(known, func(k string) bool { return strings.ToLower(k) == name }) {
 			list := strings.Join(known, ", ")
 			if list == "" {
-				list = "none: give servers an ssh alias and wire them to a server-config output"
+				list = "none: give servers an ssh alias and keep \"Generate server config\" on"
 			}
 			return nil, fmt.Errorf("Unknown or undeployable server %q (deployable: %s)", name, list)
 		}
 	}
-	var chosen []core.Deployment
+	var chosen []graph.Deployment
 	for _, d := range result.Deployments {
-		if len(wanted) == 0 || contains(wanted, strings.ToLower(d.Server)) {
+		if len(wanted) == 0 || slices.Contains(wanted, strings.ToLower(d.Server)) {
 			chosen = append(chosen, d)
 		}
 	}
@@ -134,19 +133,10 @@ func SelectDeployments(result *core.CompileResult, names []string) ([]core.Deplo
 	return chosen, nil
 }
 
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
-}
-
 func ptr[T any](v T) *T { return &v }
 
 // RunOperation runs one job and reports every step to emit. It returns whether everything went well.
-func RunOperation(ctx context.Context, kind JobKind, result *core.CompileResult, options JobOptions, deps Deps, emit func(JobEvent)) (bool, error) {
+func RunOperation(ctx context.Context, kind JobKind, result *graph.CompileResult, options JobOptions, deps Deps, emit func(JobEvent)) (bool, error) {
 	plan, err := SelectDeployments(result, options.Servers)
 	if err != nil {
 		return false, err
@@ -177,7 +167,7 @@ func RunOperation(ctx context.Context, kind JobKind, result *core.CompileResult,
 			}
 		}
 		timing := DeployOptions{SettleSeconds: deps.SettleSeconds, ObserveSeconds: deps.ObserveSeconds}
-		fw := func(step string, mode core.FirewallMode) error {
+		fw := func(step string, mode deploy.FirewallMode) error {
 			emit(JobEvent{Type: "step", Server: server, Step: step, Status: StepRunning})
 			changes, err := SyncFirewall(ctx, remote, deployment.Ports, mode, options.pruneUnmanaged())
 			if err != nil {
@@ -212,17 +202,17 @@ func RunOperation(ctx context.Context, kind JobKind, result *core.CompileResult,
 					}
 				}
 				if firewall {
-					return fw("firewall-plan", core.FirewallPlan)
+					return fw("firewall-plan", deploy.FirewallPlan)
 				}
 			case KindFirewall:
-				if err := fw("firewall-plan", core.FirewallPlan); err != nil {
+				if err := fw("firewall-plan", deploy.FirewallPlan); err != nil {
 					return err
 				}
 				if !options.dryRun() {
-					if err := fw("firewall-open", core.FirewallAdd); err != nil {
+					if err := fw("firewall-open", deploy.FirewallAdd); err != nil {
 						return err
 					}
-					return fw("firewall-prune", core.FirewallPrune)
+					return fw("firewall-prune", deploy.FirewallPrune)
 				}
 			case KindDeploy:
 				if err := Preflight(ctx, remote, deployment.Targets, report("")); err != nil {
@@ -231,7 +221,7 @@ func RunOperation(ctx context.Context, kind JobKind, result *core.CompileResult,
 				// New ports are opened before the new config starts; obsolete ones are removed only once it is healthy,
 				// so a rollback never leaves the previous configuration without its ports.
 				if firewall {
-					if err := fw("firewall-open", core.FirewallAdd); err != nil {
+					if err := fw("firewall-open", deploy.FirewallAdd); err != nil {
 						return err
 					}
 				}
@@ -243,7 +233,7 @@ func RunOperation(ctx context.Context, kind JobKind, result *core.CompileResult,
 					}
 				}
 				if firewall {
-					if err := fw("firewall-prune", core.FirewallPrune); err != nil {
+					if err := fw("firewall-prune", deploy.FirewallPrune); err != nil {
 						return err
 					}
 				}
@@ -262,7 +252,8 @@ func RunOperation(ctx context.Context, kind JobKind, result *core.CompileResult,
 		if err != nil {
 			failures++
 			// A failing step already carried its detail; anything else (ssh itself failing) is made visible here.
-			if _, isDeploy := err.(*DeployError); !isDeploy {
+			var deployErr *DeployError
+			if !errors.As(err, &deployErr) {
 				emit(JobEvent{Type: "step", Server: server, Step: "error", Status: StepFailed, Detail: err.Error()})
 			}
 			emit(JobEvent{Type: "server", Server: server, Status: StepFailed})
@@ -273,9 +264,9 @@ func RunOperation(ctx context.Context, kind JobKind, result *core.CompileResult,
 
 	if kind == KindDeploy && options.test() && len(deployed) > 0 {
 		emit(JobEvent{Type: "probe", Status: StepRunning})
-		var nodes []core.ClientNode
+		var nodes []graph.ClientNode
 		for _, n := range result.Nodes {
-			if contains(deployed, n.ServerName) {
+			if slices.Contains(deployed, n.ServerName) {
 				nodes = append(nodes, n)
 			}
 		}

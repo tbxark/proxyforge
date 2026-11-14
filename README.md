@@ -31,7 +31,7 @@ make test       # Go 测试 + 网页测试 + 类型检查
 
 订阅只有节点；**完整配置**（策略组、DNS、inbound、规则）由**模板**加**连线**生成。这是和代理节点图**完全独立**的另一套，
 网页顶栏切换「代理节点 / 配置」，两页的顶栏和右侧面板相同，数据在 `~/.config/proxygen/configs.json`（模板和画布在同一个文件，可手改）。
-它取代了原来 `bundle/src/mapping.js` 的占位符替换。
+它取代了早先用占位符替换生成完整配置的做法。
 
 - **模板**（在「配置」页**双击配置节点**打开编辑窗口，改动立即保存；配置节点的下拉框里也可以新建）：一段正文（Go `text/template`）加若干**槽位**，槽位名随便取，正文里用 `{{ .Slots.名字 }}`。每个槽位有类型和**缺省值**：
   - **文本**：一个字符串，比如 Clash 各平台不同的 header、共用的 hosts。
@@ -48,16 +48,32 @@ make test       # Go 测试 + 网页测试 + 类型检查
 ### 代码结构
 
 ```
-cmd/proxygen/    命令行入口（serve / generate / deploy / firewall / test / rollback / status / path）
-internal/core/   纯逻辑：图模型与解析（含旧格式迁移）、校验、sing-box 与三种订阅的生成、完整配置的模板渲染（configs*.go、rules.go、surgecheck.go）、部署脚本。没有任何副作用
-internal/ops/    执行：ssh、订阅链接的拉取与缓存、部署/回滚/防火墙流程（事件流）、任务队列、本机 sing-box 探测
-internal/server/ HTTP 接口（/api/state、/api/compile、/api/configs、/api/jobs …）与内嵌网页的静态服务
-internal/store/  ~/.config/proxygen 的读写（graph.json、configs.json；原子写入、权限、修订号）
-web/             Vite + React 界面（画布、节点、面板）；web/dist 由 go:embed 嵌入
+cmd/proxygen/    命令行入口，一个命令一个文件（serve / generate / configs / deploy / firewall / test / rollback / status / path）
+cmd/bundle-*/    加密分发：bundle-encrypt 把 out/ 打包加密成一个文本，bundle-server 在服务器上提供下载（见「加密分发」）
+internal/
+  graph/         代理图（纯逻辑，没有副作用）：模型与解析（含旧格式迁移）、校验、sing-box 与三种订阅的生成
+  configs/       完整客户端配置（纯逻辑，与代理图互不依赖）：模板渲染、规则集、Surge 检查
+  deploy/        远端脚本（纯字符串，可测试）：预检、上传、校验、替换、健康检查、回滚、ufw
+  jsonobj/       保持键顺序的 JSON 对象
+  issue/         问题报告 Issue（graph 和 configs 共用）
+  ops/           执行：ssh、订阅链接的拉取与缓存、部署/回滚/防火墙流程（事件流）、任务队列、本机 sing-box 探测
+  server/        HTTP 接口（/api/state、/api/compile、/api/configs、/api/jobs …）与内嵌网页的静态服务
+  store/         ~/.config/proxygen 的读写（graph.json、configs.json；权限、修订号）
+  bundle/        加密分发：打包、AES-256-GCM 加解密、令牌文件（key.json）、HTTP 服务
+  atomicfile/    原子写文件
+  webui/         go:embed 内嵌的网页构建产物（dist/，由 Vite 输出到这里）
+deploy/bundle/   bundle-server 的 systemd 单元和 Caddy 配置片段
+web/             Vite + React 界面，纯前端工程，按功能分目录：
+  src/app/         入口、路由、代理图页面的组装
+  src/features/    graph（画布、节点、面板、状态）、configs（配置页、模板）、deploy（部署面板、任务）
+  src/shared/      跨功能共用：ui 组件、布局、后端 API 客户端、工具函数
 ```
 
-`internal/core` 的测试里有一组**快照文件**（`testdata/`，由 `fixtures_test.go` 里的图生成）：图文件格式、校验提示和每个生成文件（包括 JSON 字段顺序）都必须逐字节不变；
-有意修改后用 `go test ./internal/core -update` 重写快照，并检查 diff。
+依赖方向：`web/src` 里 shared 不依赖 features，deploy 依赖 graph（部署面板用图的编译结果），graph 与 configs 互不依赖，app 负责把它们组装起来。
+Go 里 `graph`、`configs`、`deploy` 之间的依赖只有 graph → deploy / jsonobj / issue 和 configs → jsonobj / issue。
+
+`internal/graph` 的测试里有一组**快照文件**（`testdata/`，由 `fixtures_test.go` 里的图生成）：图文件格式、校验提示和每个生成文件（包括 JSON 字段顺序）都必须逐字节不变；
+有意修改后用 `go test ./internal/graph -update` 重写快照，并检查 diff。
 
 ## 怎么画
 
@@ -70,7 +86,7 @@ web/             Vite + React 界面（画布、节点、面板）；web/dist �
 | 🌸 玫红 | **出口组的成员**：出口组由哪些服务器的节点组成 | 出口组的「成员服务器」→ 服务器的「被出口组使用」 |
 | 🟣 紫 | **客户端节点**：这台服务器的节点给客户端 | 服务器的「客户端节点」→ 订阅 / 分组；分组的出口 → 订阅 |
 
-所有连线都从左往右。颜色表只在一个地方定义（`web/src/core/graph.ts` 的 `handleTone`），并有测试保证任何允许的连线两端同色、
+所有连线都从左往右。颜色表只在一个地方定义（`web/src/features/graph/model/graph.ts` 的 `handleTone`），并有测试保证任何允许的连线两端同色、
 每种颜色只对应一种职能。
 
 ### 卡片类型与颜色
@@ -84,7 +100,7 @@ web/             Vite + React 界面（画布、节点、面板）；web/dist �
 | 出口 | 🟡 黄 | 直连出口、WARP 出口、出口组、出口集合 |
 | 产出 | 🟢 绿 | 分组（按出口拆分）、客户端订阅 |
 
-类型的定义在 `web/src/core/graph.ts` 的 `CATEGORY_OF`，颜色在 `web/src/components/nodes/categories.ts`。
+类型的定义在 `web/src/features/graph/model/graph.ts` 的 `CATEGORY_OF`，颜色在 `web/src/features/graph/nodes/categories.ts`。
 
 ### 节点
 
@@ -229,6 +245,10 @@ web/             Vite + React 界面（画布、节点、面板）；web/dist �
 默认：容器 `sing-box`，配置 `/etc/sing-box/config.json`（可在服务器节点「高级」里改）；
 假设容器把配置目录以**相同路径**挂载。服务器上的 sing-box 需要 ≥ 1.14.0（snell inbound）。
 
+**部署中途中断**（Ctrl-C、退出后台进程、断网）时，本机的 ssh 会被直接结束，远端可能停在某一步：`<path>.new` 还留着，或配置已替换但还没重启。
+这些状态都可以直接重来：再执行一次 `proxygen deploy`（上传会覆盖 `.new`，健康检查失败照样自动回滚），或用 `proxygen rollback` 恢复 `.bak`。
+网页发起的任务也一样：后台进程退出就会中断，重启后台后按同样方式处理。
+
 ### 在网页里部署
 
 顶栏的「Deploy」标签打开右侧面板的部署页。**不必一次部署所有服务器**：
@@ -290,6 +310,24 @@ web/             Vite + React 界面（画布、节点、面板）；web/dist �
 | `client/sing-box/<分组>.json` | `{ "outbounds": [...] }`，对应现有的 self_host / self_pro 订阅 |
 | `client/clash/<分组>.yaml` | `proxies:` 列表，用作 mihomo 的 proxy-provider |
 | `client/surge/<分组>.conf` | `[Proxy]` 段 |
+
+## 加密分发（bundle）
+
+把 `~/.config/proxygen/out/`（`proxygen generate` 的输出）加密成一个文本，放到服务器上，客户端用带令牌的链接下载订阅，
+格式和令牌与原来的 Cloudflare worker 通用。
+
+- `AUTH_TOKEN` 加密整个文本，也是链接的第一段；`SPECIFIC_TOKEN` 按文件夹前缀（如 `server/`、`client/`）再加密该文件夹下的文件，链接里用 `?token=` 带上。
+  令牌在 `~/.config/proxygen/key.json`（权限 600）；文件不存在时按 `out/` 的一级文件夹随机生成。没有对应 `SPECIFIC_TOKEN` 的文件夹只受 `AUTH_TOKEN` 保护，会有提示。
+- 链接形如 `https://<域名>/<AUTH_TOKEN>/client/clash/<分组>.yaml?token=<SPECIFIC_TOKEN>`；令牌不对、文件不存在一律 302 到主页。
+
+```sh
+make generate         # 先生成 out/
+make bundle-encrypt   # 打包加密成 ~/.config/proxygen/bundle.txt，并打印每个文件的链接（ARGS 传 -base / -key / -in / -out）
+make bundle-deploy    # 首次或升级 bundle-server：交叉编译、安装 systemd 单元并重启（BUNDLE_HOST、BUNDLE_ARCH）
+make bundle-push      # 把 bundle.txt 换到服务器上；bundle-server 几秒内自动重新载入，不用重启
+```
+
+`bundle-server` 只监听 127.0.0.1（默认 `127.0.0.1:8092`），由 Caddy 提供 HTTPS（见 `deploy/bundle/`）。
 
 ## Snell
 

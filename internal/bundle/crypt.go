@@ -1,5 +1,5 @@
-// Package bundle packs the proxygen output folder into one encrypted text and serves it over HTTP. The format is the one
-// of bundle/src/crypt.js and of the Cloudflare worker in ../configs, so the same URLs and tokens work for both.
+// Package bundle packs the proxygen output folder into one encrypted text and serves it over HTTP. The format is the one the
+// earlier Cloudflare worker used (AES-256-GCM, PBKDF2-SHA256), so the same URLs and tokens keep working.
 package bundle
 
 import (

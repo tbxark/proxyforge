@@ -5,10 +5,11 @@ import (
 	"errors"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/tbxark/proxy/internal/atomicfile"
 )
 
 // Source is the encrypted bundle text, read from a file. Watch keeps it in step with the file, so the server serves a
@@ -75,25 +76,4 @@ func (s *Source) reload() (changed bool, err error) {
 
 // WriteText replaces path with text in one rename, so a reader never sees half of it. The text is encrypted, so the file
 // is world-readable: the server runs as a dynamic user and must be able to read it.
-func WriteText(path, text string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	temp, err := os.CreateTemp(filepath.Dir(path), ".bundle-*.tmp")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(temp.Name())
-	if _, err := temp.WriteString(text); err != nil {
-		temp.Close()
-		return err
-	}
-	if err := temp.Chmod(0o644); err != nil {
-		temp.Close()
-		return err
-	}
-	if err := temp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(temp.Name(), path)
-}
+func WriteText(path, text string) error { return atomicfile.Write(path, []byte(text), 0o644) }

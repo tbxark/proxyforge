@@ -3,17 +3,16 @@ package bundle
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
-
-	"encoding/json/v2"
 )
 
-// Key is key.json, the same shape as bundle/env.json: AUTH_TOKEN encrypts the whole bundle (and is the first URL
+// Key is key.json: AUTH_TOKEN encrypts the whole bundle (and is the first URL
 // segment), and each SPECIFIC_TOKEN, keyed by a folder prefix such as "server/", encrypts the files under that folder.
 type Key struct {
 	AuthToken     string            `json:"AUTH_TOKEN"`

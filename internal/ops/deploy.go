@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/tbxark/proxy/internal/core"
+	"github.com/tbxark/proxy/internal/deploy"
 )
 
 type StepStatus string
@@ -76,10 +76,10 @@ func reported(report Report, step, target string, fn func() (string, error)) err
 }
 
 // Preflight fails before anything is changed if a container is missing or a directory is not writable.
-func Preflight(ctx context.Context, remote Remote, targets []core.DeployTarget, report Report) error {
+func Preflight(ctx context.Context, remote Remote, targets []deploy.DeployTarget, report Report) error {
 	for _, t := range targets {
 		err := reported(report, "preflight", t.Label, func() (string, error) {
-			result, err := run(ctx, remote, core.PreflightScript(t), "", "preflight "+t.Label)
+			result, err := run(ctx, remote, deploy.PreflightScript(t), "", "preflight "+t.Label)
 			return strings.TrimSpace(result.Stdout), err
 		})
 		if err != nil {
@@ -91,19 +91,19 @@ func Preflight(ctx context.Context, remote Remote, targets []core.DeployTarget, 
 
 // DeployTarget does upload -> (check) -> backup+swap+restart -> health. An unhealthy container is rolled back to the
 // backup. The live file is only replaced after the upload (and for sing-box the config check) succeeded.
-func DeployTarget(ctx context.Context, remote Remote, t core.DeployTarget, o DeployOptions) error {
+func DeployTarget(ctx context.Context, remote Remote, t deploy.DeployTarget, o DeployOptions) error {
 	label := t.Label
 	if err := reported(o.Report, "upload", label, func() (string, error) {
-		_, err := run(ctx, remote, core.UploadScript(t), t.Content, "upload "+label)
-		return core.NewPath(t.RemotePath), err
+		_, err := run(ctx, remote, deploy.UploadScript(t), t.Content, "upload "+label)
+		return deploy.NewPath(t.RemotePath), err
 	}); err != nil {
 		return err
 	}
 
 	if t.Check {
 		if err := reported(o.Report, "check", label, func() (string, error) {
-			if _, err := run(ctx, remote, core.CheckScript(t), "", "sing-box check"); err != nil {
-				_, _ = remote(ctx, "rm -f "+core.Shq(core.NewPath(t.RemotePath)), "")
+			if _, err := run(ctx, remote, deploy.CheckScript(t), "", "sing-box check"); err != nil {
+				_, _ = remote(ctx, "rm -f "+deploy.Shq(deploy.NewPath(t.RemotePath)), "")
 				return "", err
 			}
 			return "sing-box check passed", nil
@@ -115,15 +115,15 @@ func DeployTarget(ctx context.Context, remote Remote, t core.DeployTarget, o Dep
 	}
 
 	if err := reported(o.Report, "apply", label, func() (string, error) {
-		_, err := run(ctx, remote, core.SwapScript(t), "", "apply "+label)
-		return fmt.Sprintf("restarted %s, backup %s", t.Container, core.BackupPath(t.RemotePath)), err
+		_, err := run(ctx, remote, deploy.SwapScript(t), "", "apply "+label)
+		return fmt.Sprintf("restarted %s, backup %s", t.Container, deploy.BackupPath(t.RemotePath)), err
 	}); err != nil {
 		return err
 	}
 
 	settle, observe := o.timing()
 	o.report("health", StepRunning, "", label)
-	health, err := remote(ctx, core.HealthScript(t, settle, observe), "")
+	health, err := remote(ctx, deploy.HealthScript(t, settle, observe), "")
 	if err != nil {
 		return err
 	}
@@ -135,7 +135,7 @@ func DeployTarget(ctx context.Context, remote Remote, t core.DeployTarget, o Dep
 	o.report("health", StepFailed, fmt.Sprintf("%s is unhealthy\n%s", t.Container, health.Output()), label)
 
 	o.report("rollback", StepRunning, "", label)
-	rollback, err := remote(ctx, core.RollbackScript(t), "")
+	rollback, err := remote(ctx, deploy.RollbackScript(t), "")
 	if err != nil {
 		return err
 	}
@@ -143,7 +143,7 @@ func DeployTarget(ctx context.Context, remote Remote, t core.DeployTarget, o Dep
 		o.report("rollback", StepFailed, rollback.Output(), label)
 		return &DeployError{Message: "unhealthy and rollback failed\n" + rollback.Output()}
 	}
-	after, err := remote(ctx, core.HealthScript(t, settle, observe), "")
+	after, err := remote(ctx, deploy.HealthScript(t, settle, observe), "")
 	if err != nil {
 		return err
 	}
@@ -162,12 +162,12 @@ func DeployTarget(ctx context.Context, remote Remote, t core.DeployTarget, o Dep
 
 // reportVersion shows the version of the program the healthy container runs. The config is already live by then, so a
 // failed lookup is only reported and never fails the deployment.
-func reportVersion(ctx context.Context, remote Remote, t core.DeployTarget, report Report) {
+func reportVersion(ctx context.Context, remote Remote, t deploy.DeployTarget, report Report) {
 	if t.Version == "" {
 		return
 	}
 	_ = reported(report, "version", t.Label, func() (string, error) {
-		result, err := remote(ctx, core.VersionScript(t), "")
+		result, err := remote(ctx, deploy.VersionScript(t), "")
 		if err != nil {
 			return "", err
 		}
@@ -179,16 +179,16 @@ func reportVersion(ctx context.Context, remote Remote, t core.DeployTarget, repo
 }
 
 // RollbackTarget restores the backup of the last deployment and restarts the container.
-func RollbackTarget(ctx context.Context, remote Remote, t core.DeployTarget, o DeployOptions) error {
+func RollbackTarget(ctx context.Context, remote Remote, t deploy.DeployTarget, o DeployOptions) error {
 	if err := reported(o.Report, "rollback", t.Label, func() (string, error) {
-		_, err := run(ctx, remote, core.RollbackScript(t), "", "rollback "+t.Label)
-		return "restored " + core.BackupPath(t.RemotePath), err
+		_, err := run(ctx, remote, deploy.RollbackScript(t), "", "rollback "+t.Label)
+		return "restored " + deploy.BackupPath(t.RemotePath), err
 	}); err != nil {
 		return err
 	}
 	settle, observe := o.timing()
 	o.report("health", StepRunning, "", t.Label)
-	health, err := remote(ctx, core.HealthScript(t, settle, observe), "")
+	health, err := remote(ctx, deploy.HealthScript(t, settle, observe), "")
 	if err != nil {
 		return err
 	}
@@ -206,8 +206,8 @@ type FirewallChanges struct {
 	Notes   []string
 }
 
-func SyncFirewall(ctx context.Context, remote Remote, ports []string, mode core.FirewallMode, includeUnmanaged bool) (FirewallChanges, error) {
-	result, err := remote(ctx, core.FirewallScript(ports, mode, includeUnmanaged), "")
+func SyncFirewall(ctx context.Context, remote Remote, ports []string, mode deploy.FirewallMode, includeUnmanaged bool) (FirewallChanges, error) {
+	result, err := remote(ctx, deploy.FirewallScript(ports, mode, includeUnmanaged), "")
 	if err != nil {
 		return FirewallChanges{}, err
 	}
@@ -229,9 +229,9 @@ func SyncFirewall(ctx context.Context, remote Remote, ports []string, mode core.
 
 // PlanTarget compares the file that would be deployed with the one on the server and reports the difference as a
 // `diff` step: the first line says what changes, the rest is the diff. It reads, it never writes.
-func PlanTarget(ctx context.Context, remote Remote, t core.DeployTarget, report Report) error {
+func PlanTarget(ctx context.Context, remote Remote, t deploy.DeployTarget, report Report) error {
 	return reported(report, "diff", t.Label, func() (string, error) {
-		result, err := remote(ctx, core.ReadScript(t), "")
+		result, err := remote(ctx, deploy.ReadScript(t), "")
 		if err != nil {
 			return "", &DeployError{Message: "read " + t.Label + " failed: " + err.Error()}
 		}

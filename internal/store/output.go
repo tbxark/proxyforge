@@ -6,7 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/tbxark/proxy/internal/core"
+	"github.com/tbxark/proxy/internal/atomicfile"
+	"github.com/tbxark/proxy/internal/graph"
 )
 
 // Written is one file put on disk by WriteOutputs.
@@ -36,7 +37,7 @@ func ResolveDir(dir, base string) (string, error) {
 // those `want` accepts). It is all or nothing as far as planning goes: two nodes writing different content to the
 // same file is an error found before anything is written. Files are replaced atomically and are owner-only, since
 // they contain passwords; nothing else in the directories is touched.
-func WriteOutputs(result *core.CompileResult, base string, want func(nodeID string) bool) ([]Written, error) {
+func WriteOutputs(result *graph.CompileResult, base string, want func(nodeID string) bool) ([]Written, error) {
 	content := map[string]string{}
 	for _, f := range result.Files {
 		content[f.Path] = f.Content
@@ -77,7 +78,7 @@ func WriteOutputs(result *core.CompileResult, base string, want func(nodeID stri
 
 // WriteFiles puts every generated file in dir (a file's Path, which uses `/`, is relative to it), replacing what is
 // there atomically; the files hold passwords, so they are owner-only. It returns the paths written.
-func WriteFiles(files []core.GeneratedFile, dir string) ([]string, error) {
+func WriteFiles(files []graph.GeneratedFile, dir string) ([]string, error) {
 	written := []string{}
 	for _, f := range files {
 		target := filepath.Join(dir, filepath.FromSlash(f.Path))
@@ -89,25 +90,4 @@ func WriteFiles(files []core.GeneratedFile, dir string) ([]string, error) {
 	return written, nil
 }
 
-func writeFile(path, text string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	temp, err := os.CreateTemp(filepath.Dir(path), ".proxygen-*.tmp")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(temp.Name())
-	if _, err := temp.WriteString(text); err != nil {
-		temp.Close()
-		return err
-	}
-	if err := temp.Chmod(0o600); err != nil {
-		temp.Close()
-		return err
-	}
-	if err := temp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(temp.Name(), path)
-}
+func writeFile(path, text string) error { return atomicfile.Write(path, []byte(text), 0o600) }

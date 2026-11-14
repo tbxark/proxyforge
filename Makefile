@@ -5,7 +5,6 @@
 BIN      ?= bin/proxygen
 API_ADDR ?= 127.0.0.1:8787
 SEL = $(if $(SERVER),--server $(SERVER),)
-GO_PKGS = ./cmd/... ./internal/... ./web/
 
 # Bundle server: runs on BUNDLE_HOST as a systemd service behind Caddy (deploy/bundle).
 BUNDLE_HOST ?= tecent
@@ -13,7 +12,7 @@ BUNDLE_ARCH ?= amd64
 BUNDLE_TXT  ?= $(HOME)/.config/proxygen/bundle.txt
 BUNDLE_BIN  := bin/proxygen-bundle
 
-.PHONY: install dev build test configs deploy status bundle-encrypt bundle-deploy bundle-push
+.PHONY: install dev build test generate configs deploy status bundle-encrypt bundle-deploy bundle-push
 
 install:
 	cd web && pnpm install
@@ -28,13 +27,17 @@ dev:
 # Production: build the UI, then embed it in one self-contained binary.
 build:
 	cd web && pnpm build
-	@touch web/dist/.gitkeep
+	@touch internal/webui/dist/.gitkeep
 	go build -o $(BIN) ./cmd/proxygen
 
 test:
-	go vet $(GO_PKGS)
-	go test $(GO_PKGS)
+	go vet ./...
+	go test ./...
 	cd web && pnpm typecheck && pnpm test
+
+# Server configs and client subscriptions of the graph in ~/.config/proxygen/graph.json, written to ~/.config/proxygen/out/.
+generate: build
+	$(BIN) generate $(ARGS)
 
 # Client configs from the templates and canvas in ~/.config/proxygen/configs.json.
 configs: build

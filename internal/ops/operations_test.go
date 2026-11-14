@@ -8,30 +8,30 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tbxark/proxy/internal/core"
+	"github.com/tbxark/proxy/internal/graph"
 )
 
-func buildResult(t *testing.T, h *fakeHost, password string) *core.CompileResult {
+func buildResult(t *testing.T, h *fakeHost, password string) *graph.CompileResult {
 	t.Helper()
-	b := &core.Builder{}
-	jp := b.Add(core.KindServer, func(d any) {
-		s := d.(*core.ServerData)
+	b := &graph.Builder{}
+	jp := b.Add(graph.KindServer, func(d any) {
+		s := d.(*graph.ServerData)
 		s.Name, s.Domain, s.SSH, s.SingboxPath = "JP", "jp.example.com", "jp", h.config
 	})
-	sub := b.Add(core.KindSubscription, func(d any) { d.(*core.SubscriptionData).Group = "main" })
-	trojan := b.Add(core.KindProxy, func(d any) {
-		p := d.(*core.ProxyData)
+	sub := b.Add(graph.KindSubscription, func(d any) { d.(*graph.SubscriptionData).Group = "main" })
+	trojan := b.Add(graph.KindProxy, func(d any) {
+		p := d.(*graph.ProxyData)
 		p.Protocol, p.Password, p.Ports = "trojan", password, "8400"
 	})
 	b.Link(trojan, "deploy", jp, "in").Link(jp, "nodes", sub, "in")
-	result := core.Compile(b.Graph())
+	result := graph.Compile(b.Graph())
 	if result.HasErrors() {
 		t.Fatalf("issues: %+v", result.Issues)
 	}
 	return result
 }
 
-func okProbe(_ context.Context, nodes []core.ClientNode) ([]ProbeResult, error) {
+func okProbe(_ context.Context, nodes []graph.ClientNode) ([]ProbeResult, error) {
 	out := make([]ProbeResult, len(nodes))
 	for i, n := range nodes {
 		out[i] = ProbeResult{Node: n, OK: true, HTTPCode: 204, MS: 12}
@@ -39,11 +39,11 @@ func okProbe(_ context.Context, nodes []core.ClientNode) ([]ProbeResult, error) 
 	return out, nil
 }
 
-func testDeps(h *fakeHost, probe func(context.Context, []core.ClientNode) ([]ProbeResult, error)) Deps {
+func testDeps(h *fakeHost, probe func(context.Context, []graph.ClientNode) ([]ProbeResult, error)) Deps {
 	return Deps{RemoteFor: func(string) Remote { return h.remote }, Probe: probe, ObserveSeconds: 0.2}
 }
 
-func runOp(t *testing.T, kind JobKind, result *core.CompileResult, options JobOptions, deps Deps) (bool, []JobEvent) {
+func runOp(t *testing.T, kind JobKind, result *graph.CompileResult, options JobOptions, deps Deps) (bool, []JobEvent) {
 	t.Helper()
 	var events []JobEvent
 	ok, err := RunOperation(context.Background(), kind, result, options, deps, func(e JobEvent) { events = append(events, e) })
@@ -169,7 +169,7 @@ func TestDeployRollsBackAnUnhealthyContainerAndReportsIt(t *testing.T) {
 
 func TestFailingProbeFailsTheJobWithPerNodeResults(t *testing.T) {
 	h := newFakeHost(t)
-	probe := func(_ context.Context, nodes []core.ClientNode) ([]ProbeResult, error) {
+	probe := func(_ context.Context, nodes []graph.ClientNode) ([]ProbeResult, error) {
 		return []ProbeResult{{Node: nodes[0], Error: "timed out"}}, nil
 	}
 	ok, events := runOp(t, KindDeploy, buildResult(t, h, "pw"), JobOptions{}, testDeps(h, probe))
@@ -181,7 +181,7 @@ func TestFailingProbeFailsTheJobWithPerNodeResults(t *testing.T) {
 
 func TestMissingSingboxIsAFailedProbeWithoutHidingTheDeploy(t *testing.T) {
 	h := newFakeHost(t)
-	probe := func(context.Context, []core.ClientNode) ([]ProbeResult, error) {
+	probe := func(context.Context, []graph.ClientNode) ([]ProbeResult, error) {
 		return nil, errors.New("sing-box not found. Install it (brew install sing-box)")
 	}
 	ok, events := runOp(t, KindDeploy, buildResult(t, h, "pw"), JobOptions{}, testDeps(h, probe))

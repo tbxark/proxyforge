@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tbxark/proxy/internal/core"
+	"github.com/tbxark/proxy/internal/graph"
 )
 
 func TestHomeIsUnderDotConfigUnlessOverridden(t *testing.T) {
@@ -36,7 +36,7 @@ func TestWriteCreatesAPrivateFileAndReadRoundTrips(t *testing.T) {
 	if _, err := Read(path); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("err = %v", err)
 	}
-	sample := core.Sample()
+	sample := graph.Sample()
 	if err := Write(path, sample); err != nil {
 		t.Fatal(err)
 	}
@@ -46,11 +46,11 @@ func TestWriteCreatesAPrivateFileAndReadRoundTrips(t *testing.T) {
 		t.Errorf("file %v dir %v: the graph holds passwords", info.Mode().Perm(), dir.Mode().Perm())
 	}
 	back, err := Read(path)
-	if err != nil || core.FormatGraph(back) != core.FormatGraph(sample) {
+	if err != nil || graph.FormatGraph(back) != graph.FormatGraph(sample) {
 		t.Errorf("round trip failed: %v", err)
 	}
 	before := Revision(path)
-	if err := os.WriteFile(path, []byte(core.FormatGraph(sample)+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(graph.FormatGraph(sample)+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if Revision(path) == before {
@@ -70,10 +70,10 @@ func TestReadNamesTheFileWhenItIsInvalid(t *testing.T) {
 	}
 }
 
-func writeResult(dirA, dirB string) *core.CompileResult {
-	return &core.CompileResult{
-		Files: []core.GeneratedFile{{Path: "server/a/sing-box/config.json", Content: "{A}"}, {Path: "client/clash/m.yaml", Content: "proxies:"}},
-		Writes: []core.FileWrite{
+func writeResult(dirA, dirB string) *graph.CompileResult {
+	return &graph.CompileResult{
+		Files: []graph.GeneratedFile{{Path: "server/a/sing-box/config.json", Content: "{A}"}, {Path: "client/clash/m.yaml", Content: "proxies:"}},
+		Writes: []graph.FileWrite{
 			{NodeID: "cfg", Dir: dirA, Name: "a/config.json", Source: "server/a/sing-box/config.json"},
 			{NodeID: "sub", Dir: dirB, Name: "m.yaml", Source: "client/clash/m.yaml"},
 		},
@@ -134,7 +134,7 @@ func TestWriteOutputsWritesPrivateFilesAndOnlyWhatWasAsked(t *testing.T) {
 func TestWriteOutputsRefusesTwoNodesWritingDifferentContentToOneFile(t *testing.T) {
 	out := t.TempDir()
 	r := writeResult(out, out)
-	r.Writes[1] = core.FileWrite{NodeID: "sub", Dir: out, Name: "a/config.json", Source: "client/clash/m.yaml"}
+	r.Writes[1] = graph.FileWrite{NodeID: "sub", Dir: out, Name: "a/config.json", Source: "client/clash/m.yaml"}
 	if _, err := WriteOutputs(r, out, nil); err == nil || !strings.Contains(err.Error(), "different content") {
 		t.Errorf("err = %v", err)
 	}

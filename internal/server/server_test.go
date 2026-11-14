@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tbxark/proxy/internal/core"
+	"github.com/tbxark/proxy/internal/graph"
 	"github.com/tbxark/proxy/internal/ops"
 	"github.com/tbxark/proxy/internal/store"
 )
@@ -46,7 +46,7 @@ func newFixture(t *testing.T) *fixture {
 		StatePath: f.statePath,
 		Deps: ops.Deps{
 			RemoteFor: func(string) ops.Remote { return f.gatedRemote() },
-			Probe:     func(context.Context, []core.ClientNode) ([]ops.ProbeResult, error) { return nil, nil },
+			Probe:     func(context.Context, []graph.ClientNode) ([]ops.ProbeResult, error) { return nil, nil },
 		},
 		PollInterval: 20 * time.Millisecond,
 	})
@@ -64,14 +64,14 @@ func newFixture(t *testing.T) *fixture {
 
 func (f *fixture) open() { close(f.release) }
 
-func jobGraph(ssh, password string) *core.Graph {
-	b := &core.Builder{}
-	jp := b.Add(core.KindServer, func(d any) {
-		s := d.(*core.ServerData)
+func jobGraph(ssh, password string) *graph.Graph {
+	b := &graph.Builder{}
+	jp := b.Add(graph.KindServer, func(d any) {
+		s := d.(*graph.ServerData)
 		s.Name, s.Domain, s.SSH = "JP", "jp.example.com", ssh
 	})
-	proxy := b.Add(core.KindProxy, func(d any) {
-		p := d.(*core.ProxyData)
+	proxy := b.Add(graph.KindProxy, func(d any) {
+		p := d.(*graph.ProxyData)
 		p.Protocol, p.Password, p.Ports = "trojan", password, "8400"
 	})
 	b.Link(proxy, "deploy", jp, "in")
@@ -139,7 +139,7 @@ func TestStateIsEmptyWhenTheFileDoesNotExistYet(t *testing.T) {
 
 func TestStateWritesThenAcceptsTheNextWriteOnTheNewRevision(t *testing.T) {
 	f := newFixture(t)
-	res, body := f.put(core.Sample(), "missing", nil)
+	res, body := f.put(graph.Sample(), "missing", nil)
 	if res.StatusCode != 200 {
 		t.Fatalf("%d %v", res.StatusCode, body)
 	}
@@ -150,15 +150,15 @@ func TestStateWritesThenAcceptsTheNextWriteOnTheNewRevision(t *testing.T) {
 	if info, _ := os.Stat(f.statePath); info.Mode().Perm() != 0o600 {
 		t.Errorf("mode = %v (the file holds passwords)", info.Mode().Perm())
 	}
-	if res, _ := f.put(core.Sample(), body["revision"].(string), nil); res.StatusCode != 200 {
+	if res, _ := f.put(graph.Sample(), body["revision"].(string), nil); res.StatusCode != 200 {
 		t.Errorf("second write: %d", res.StatusCode)
 	}
 }
 
 func TestStateRejectsAStaleRevisionSoEditorChangesAreNotLost(t *testing.T) {
 	f := newFixture(t)
-	f.put(core.Sample(), "missing", nil)
-	if res, _ := f.put(core.Sample(), "missing", nil); res.StatusCode != 409 {
+	f.put(graph.Sample(), "missing", nil)
+	if res, _ := f.put(graph.Sample(), "missing", nil); res.StatusCode != 409 {
 		t.Errorf("status = %d", res.StatusCode)
 	}
 }
@@ -191,7 +191,7 @@ func TestStateRefusesForeignHostsAndCrossOriginWrites(t *testing.T) {
 	if res, _ := f.do("GET", "/api/state", nil, map[string]string{"Host": "evil.example.com"}); res.StatusCode != 403 {
 		t.Errorf("foreign host: %d", res.StatusCode)
 	}
-	if res, _ := f.put(core.Sample(), "missing", map[string]string{"Origin": "http://evil.example.com"}); res.StatusCode != 403 {
+	if res, _ := f.put(graph.Sample(), "missing", map[string]string{"Origin": "http://evil.example.com"}); res.StatusCode != 403 {
 		t.Errorf("cross-origin: %d", res.StatusCode)
 	}
 	if res, _ := f.do("POST", "/api/jobs", `{"kind":"deploy"}`, map[string]string{"Host": "evil.example.com"}); res.StatusCode != 403 {
@@ -260,14 +260,14 @@ func TestParseNormalisesAnImportedGraph(t *testing.T) {
 func TestSampleIsAValidGraph(t *testing.T) {
 	f := newFixture(t)
 	_, data := f.do("GET", "/api/sample", nil, nil)
-	if _, err := core.ParseGraph(data); err != nil {
+	if _, err := graph.ParseGraph(data); err != nil {
 		t.Fatal(err)
 	}
 }
 
 // ---- jobs
 
-func (f *fixture) saveGraph(g *core.Graph) {
+func (f *fixture) saveGraph(g *graph.Graph) {
 	f.t.Helper()
 	if err := store.Write(f.statePath, g); err != nil {
 		f.t.Fatal(err)
@@ -424,18 +424,18 @@ func TestStaticServesTheUIAndFallsBackToIndex(t *testing.T) {
 
 // ---- writing files
 
-func outputGraph(cfgDir, subDir string, auto bool) *core.Graph {
+func outputGraph(cfgDir, subDir string, auto bool) *graph.Graph {
 	g := jobGraph("jp", "pw")
-	b := &core.Builder{Nodes: g.Nodes, Edges: g.Edges}
-	sub := b.Add(core.KindSubscription, func(d any) {
-		s := d.(*core.SubscriptionData)
+	b := &graph.Builder{Nodes: g.Nodes, Edges: g.Edges}
+	sub := b.Add(graph.KindSubscription, func(d any) {
+		s := d.(*graph.SubscriptionData)
 		s.Group, s.Formats, s.Dir, s.AutoWrite = "main", []string{"clash"}, subDir, auto
 	})
 	for _, n := range g.Nodes {
-		if n.Type == core.KindServer {
+		if n.Type == graph.KindServer {
 			b.Link(n, "nodes", sub, "in")
-			n.Data.(*core.ServerData).Dir = cfgDir
-			n.Data.(*core.ServerData).AutoWrite = auto
+			n.Data.(*graph.ServerData).Dir = cfgDir
+			n.Data.(*graph.ServerData).AutoWrite = auto
 		}
 	}
 	return b.Graph()
@@ -462,7 +462,7 @@ func TestWriteEndpointWritesTheRequestedNodesFromAnUnsavedGraph(t *testing.T) {
 
 	var subID string
 	for _, n := range g.Nodes {
-		if n.Type == core.KindSubscription {
+		if n.Type == graph.KindSubscription {
 			subID = n.ID
 		}
 	}
@@ -482,7 +482,7 @@ func TestWriteEndpointRefusesAGraphWithErrors(t *testing.T) {
 	dir := t.TempDir()
 	g := outputGraph(dir, dir, false)
 	for _, n := range g.Nodes {
-		if n.Type == core.KindProxy {
+		if n.Type == graph.KindProxy {
 			n.Proxy().Password = ""
 		}
 	}
@@ -500,8 +500,8 @@ func TestSavingWritesOnlyTheNodesWithAutoWriteOn(t *testing.T) {
 	cfg, subs := t.TempDir(), t.TempDir()
 	g := outputGraph(cfg, subs, true)
 	for _, n := range g.Nodes {
-		if n.Type == core.KindServer {
-			n.Data.(*core.ServerData).AutoWrite = false // only the subscription asks for it
+		if n.Type == graph.KindServer {
+			n.Data.(*graph.ServerData).AutoWrite = false // only the subscription asks for it
 		}
 	}
 	res, body := f.put(g, "missing", nil)
@@ -517,7 +517,7 @@ func TestSavingWritesOnlyTheNodesWithAutoWriteOn(t *testing.T) {
 	// an invalid graph is still saved, but nothing is written and no error is reported for it
 	_ = os.Remove(filepath.Join(subs, "main.yaml"))
 	for _, n := range g.Nodes {
-		if n.Type == core.KindProxy {
+		if n.Type == graph.KindProxy {
 			n.Proxy().Password = ""
 		}
 	}
@@ -532,11 +532,11 @@ func TestSavingWritesOnlyTheNodesWithAutoWriteOn(t *testing.T) {
 
 func TestStateRefusesToReplaceAGraphWithAnEmptyOneUnlessAskedTo(t *testing.T) {
 	f := newFixture(t)
-	empty := core.EmptyGraph()
+	empty := graph.EmptyGraph()
 	if res, _ := f.put(empty, "missing", nil); res.StatusCode != 200 { // nothing to lose yet
 		t.Fatalf("empty over missing: %d", res.StatusCode)
 	}
-	_, body := f.put(core.Sample(), store.Revision(f.statePath), nil)
+	_, body := f.put(graph.Sample(), store.Revision(f.statePath), nil)
 	revision := body["revision"].(string)
 	before, _ := os.ReadFile(f.statePath)
 
@@ -561,7 +561,7 @@ func TestStateRefusesToReplaceAGraphWithAnEmptyOneUnlessAskedTo(t *testing.T) {
 func TestGenerateWritesEveryFileToOneDirectoryAndDefaultsToTheOutFolder(t *testing.T) {
 	f := newFixture(t)
 	home := filepath.Dir(f.statePath)
-	res, data := f.do("POST", "/api/generate", map[string]any{"graph": core.Sample()}, nil)
+	res, data := f.do("POST", "/api/generate", map[string]any{"graph": graph.Sample()}, nil)
 	body := decode(t, data)
 	if res.StatusCode != 200 || body["dir"] != filepath.Join(home, "out") {
 		t.Fatalf("%d %s", res.StatusCode, data)
@@ -576,7 +576,7 @@ func TestGenerateWritesEveryFileToOneDirectoryAndDefaultsToTheOutFolder(t *testi
 	}
 
 	custom := filepath.Join(t.TempDir(), "bundle")
-	res, data = f.do("POST", "/api/generate", map[string]any{"graph": core.Sample(), "dir": custom}, nil)
+	res, data = f.do("POST", "/api/generate", map[string]any{"graph": graph.Sample(), "dir": custom}, nil)
 	if res.StatusCode != 200 || decode(t, data)["dir"] != custom {
 		t.Fatalf("%d %s", res.StatusCode, data)
 	}
@@ -588,10 +588,10 @@ func TestGenerateWritesEveryFileToOneDirectoryAndDefaultsToTheOutFolder(t *testi
 func TestGenerateRefusesAGraphWithErrors(t *testing.T) {
 	f := newFixture(t)
 	g := jobGraph("jp", "pw")
-	b := &core.Builder{Nodes: g.Nodes, Edges: g.Edges}
-	sub := b.Add(core.KindSubscription, func(d any) { d.(*core.SubscriptionData).Group = "main" })
+	b := &graph.Builder{Nodes: g.Nodes, Edges: g.Edges}
+	sub := b.Add(graph.KindSubscription, func(d any) { d.(*graph.SubscriptionData).Group = "main" })
 	b.Link(g.Nodes[0], "nodes", sub, "in")
-	g.Nodes[0].Data.(*core.ServerData).Domain = "" // no address: clients cannot know where to connect
+	g.Nodes[0].Data.(*graph.ServerData).Domain = "" // no address: clients cannot know where to connect
 	dir := filepath.Join(t.TempDir(), "never")
 	res, data := f.do("POST", "/api/generate", map[string]any{"graph": b.Graph(), "dir": dir}, nil)
 	if res.StatusCode != 422 || len(decode(t, data)["issues"].([]any)) == 0 {
@@ -606,10 +606,10 @@ func TestSavingWritesAProxysClientFilesWhenItAsksFor(t *testing.T) {
 	f := newFixture(t)
 	dir := t.TempDir()
 	g := jobGraph("jp", "pw")
-	b := &core.Builder{Nodes: g.Nodes, Edges: g.Edges}
-	var proxy *core.Node
+	b := &graph.Builder{Nodes: g.Nodes, Edges: g.Edges}
+	var proxy *graph.Node
 	for _, n := range g.Nodes {
-		if n.Type == core.KindProxy {
+		if n.Type == graph.KindProxy {
 			proxy = n
 			break
 		}
@@ -619,7 +619,7 @@ func TestSavingWritesAProxysClientFilesWhenItAsksFor(t *testing.T) {
 	if res.StatusCode != 200 || len(body["written"].([]any)) != 1 {
 		t.Fatalf("%d %v", res.StatusCode, body)
 	}
-	if _, err := os.Stat(filepath.Join(dir, core.ProxyFileName(proxy)+".conf")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, graph.ProxyFileName(proxy)+".conf")); err != nil {
 		t.Errorf("the proxy's Surge file should have been written on save: %v", err)
 	}
 }

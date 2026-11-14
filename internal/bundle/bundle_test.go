@@ -258,3 +258,32 @@ func TestLinksAddTheSpecificTokenAndEscapeThePath(t *testing.T) {
 		}
 	}
 }
+
+func TestUnpackerDecryptsTheOuterLayerOncePerBundle(t *testing.T) {
+	key := Key{AuthToken: "auth"}
+	pack := func(content string) string {
+		dir := writeTree(t, map[string]string{"a.txt": content})
+		text, _, err := Pack(dir, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return text
+	}
+	first, second := pack("one"), pack("two")
+	u := &unpacker{}
+	for range 3 {
+		entries, err := u.entries(first, "auth")
+		if err != nil || entries["a.txt"] != "one" {
+			t.Fatalf("entries = %v, %v", entries, err)
+		}
+	}
+	if n := u.decrypts.Load(); n != 1 {
+		t.Errorf("decrypted %d times for one bundle, want 1", n)
+	}
+	if _, err := u.entries(first, "wrong"); err == nil {
+		t.Error("a wrong token must not be served from the cache")
+	}
+	if entries, err := u.entries(second, "auth"); err != nil || entries["a.txt"] != "two" {
+		t.Errorf("a new bundle text must be opened again: %v, %v", entries, err)
+	}
+}

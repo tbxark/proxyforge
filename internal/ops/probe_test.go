@@ -10,7 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tbxark/proxy/internal/core"
+	"github.com/tbxark/proxy/internal/graph"
+	"github.com/tbxark/proxy/internal/jsonobj"
 )
 
 // TestHelperFakeSingbox is not a test: it is the fake sing-box the probe tests run. `check` validates, `run` opens the
@@ -96,16 +97,16 @@ func socks(c net.Conn, reachable bool) {
 	_, _ = io.WriteString(c, "HTTP/1.1 204 No Content\r\n\r\n")
 }
 
-func probeNode(name, host string) core.ClientNode {
-	return core.ClientNode{Name: name, ServerName: "s", Protocol: "trojan", Host: host, Port: 443, SNI: host, Password: "pw", SkipVerify: true}
+func probeNode(name, host string) graph.ClientNode {
+	return graph.ClientNode{Name: name, ServerName: "s", Protocol: "trojan", Host: host, Port: 443, SNI: host, Password: "pw", SkipVerify: true}
 }
 
 func TestProbeConfigRoutesEachInboundToExactlyItsNode(t *testing.T) {
-	config, err := ProbeConfig([]core.ClientNode{probeNode("A", "a.example.com"), probeNode("B", "b.example.com")}, []int{1111, 2222})
+	config, err := ProbeConfig([]graph.ClientNode{probeNode("A", "a.example.com"), probeNode("B", "b.example.com")}, []int{1111, 2222})
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := core.MarshalIndent(config)
+	text := jsonobj.MarshalIndent(config)
 	for _, want := range []string{
 		`"tag": "probe-0"`, `"listen_port": 1111`, `"tag": "probe-1"`, `"listen_port": 2222`,
 		`"inbound": "probe-0"`, `"outbound": "A"`, `"inbound": "probe-1"`, `"outbound": "B"`, `"action": "reject"`,
@@ -117,7 +118,7 @@ func TestProbeConfigRoutesEachInboundToExactlyItsNode(t *testing.T) {
 	if !strings.Contains(text[strings.Index(text, `"rules"`):], `"action": "reject"`) {
 		t.Error("the reject rule must come last")
 	}
-	if _, err := ProbeConfig([]core.ClientNode{probeNode("A", "a")}, nil); err == nil {
+	if _, err := ProbeConfig([]graph.ClientNode{probeNode("A", "a")}, nil); err == nil {
 		t.Error("one port per node is required")
 	}
 }
@@ -127,7 +128,7 @@ func TestProbeNodesReportsReachableAndUnreachableSeparately(t *testing.T) {
 		t.Skip("curl not installed")
 	}
 	bin := fakeSingbox(t)
-	results, err := ProbeNodes(context.Background(), []core.ClientNode{probeNode("Good", "ok.example.com"), probeNode("Bad", "down.example.com")},
+	results, err := ProbeNodes(context.Background(), []graph.ClientNode{probeNode("Good", "ok.example.com"), probeNode("Bad", "down.example.com")},
 		ProbeOptions{Singbox: bin, URL: "http://probe.test/generate_204", TimeoutSeconds: 5})
 	if err != nil {
 		t.Fatal(err)
@@ -145,7 +146,7 @@ func TestProbeNodesReportsReachableAndUnreachableSeparately(t *testing.T) {
 }
 
 func TestProbeNodesSurfacesSingboxConfigErrors(t *testing.T) {
-	_, err := ProbeNodes(context.Background(), []core.ClientNode{probeNode("badprobe", "ok.example.com")}, ProbeOptions{Singbox: fakeSingbox(t), URL: "http://probe.test/"})
+	_, err := ProbeNodes(context.Background(), []graph.ClientNode{probeNode("badprobe", "ok.example.com")}, ProbeOptions{Singbox: fakeSingbox(t), URL: "http://probe.test/"})
 	if err == nil || !strings.Contains(err.Error(), "rejected the probe config") {
 		t.Fatalf("err = %v", err)
 	}

@@ -1,8 +1,8 @@
 node_modules
 bin/
 # The UI build is embedded into the binary; only the placeholder is tracked so `go build` works on a fresh checkout.
-web/dist/*
-!web/dist/.gitkeep
+internal/webui/dist/*
+!internal/webui/dist/.gitkeep
 # Graph files hold passwords; the real one lives in ~/.config/proxygen/.
 data/
 *.graph.json

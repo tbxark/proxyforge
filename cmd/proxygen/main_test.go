@@ -9,7 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tbxark/proxy/internal/core"
+	"github.com/tbxark/proxy/internal/configs"
+	"github.com/tbxark/proxy/internal/graph"
 	"github.com/tbxark/proxy/internal/store"
 )
 
@@ -22,7 +23,7 @@ func home(t *testing.T) string {
 
 func TestGenerateWritesEveryFileUnderTheConfigDirectoryByDefault(t *testing.T) {
 	dir := home(t)
-	if err := store.Write(store.GraphPath(dir), core.Sample()); err != nil {
+	if err := store.Write(store.GraphPath(dir), graph.Sample()); err != nil {
 		t.Fatal(err)
 	}
 	if code := run(context.Background(), []string{"generate"}); code != 0 {
@@ -53,7 +54,7 @@ func TestCommandsRefuseAGraphWithErrorsAndAMissingFile(t *testing.T) {
 	if code := run(context.Background(), []string{"generate"}); code == 0 {
 		t.Error("a missing graph file must fail")
 	}
-	g := core.Sample()
+	g := graph.Sample()
 	g.Nodes[0].Proxy().Password = ""
 	if err := store.Write(store.GraphPath(dir), g); err != nil {
 		t.Fatal(err)
@@ -91,9 +92,9 @@ func TestSplitList(t *testing.T) {
 func TestGenerateAlsoWritesToTheDirectoriesOfOutputNodesUnlessOutIsGiven(t *testing.T) {
 	dir := home(t)
 	custom := t.TempDir()
-	g := core.Sample()
+	g := graph.Sample()
 	for _, n := range g.Nodes {
-		if s, ok := n.Data.(*core.SubscriptionData); ok {
+		if s, ok := n.Data.(*graph.SubscriptionData); ok {
 			s.Dir = custom
 		}
 	}
@@ -121,7 +122,7 @@ func TestGenerateAlsoWritesToTheDirectoriesOfOutputNodesUnlessOutIsGiven(t *test
 	}
 }
 
-func writeConfigs(t *testing.T, dir string, set *core.ConfigSet) {
+func writeConfigs(t *testing.T, dir string, set *configs.ConfigSet) {
 	t.Helper()
 	if err := store.WriteConfigs(store.ConfigsPath(dir), set); err != nil {
 		t.Fatal(err)
@@ -129,23 +130,23 @@ func writeConfigs(t *testing.T, dir string, set *core.ConfigSet) {
 }
 
 // configsFixture is a canvas with a text slot and a rules slot (a Clash template), and a config wired to a header.
-func configsFixture(link string) *core.ConfigSet {
-	set := core.EmptyConfigs()
-	set.Templates = []*core.Template{{
-		Name: "clash", Format: core.FormatClash,
+func configsFixture(link string) *configs.ConfigSet {
+	set := configs.EmptyConfigs()
+	set.Templates = []*configs.Template{{
+		Name: "clash", Format: configs.FormatClash,
 		Body: "{{ .Slots.header }}\nproviders: {{ .Slots.sub.URL }}\n{{ .Slots.rules.Clash }}\n",
-		Slots: []core.Slot{
-			{Name: "header", Kind: core.SlotText, Default: "default header"},
-			{Name: "sub", Kind: core.SlotLink, Format: core.FormatClash, Default: link},
-			{Name: "rules", Kind: core.SlotRules, Default: "RULE-SET,https://example.com/Surge/Google.list,Proxy"},
+		Slots: []configs.Slot{
+			{Name: "header", Kind: configs.SlotText, Default: "default header"},
+			{Name: "sub", Kind: configs.SlotLink, Format: configs.FormatClash, Default: link},
+			{Name: "rules", Kind: configs.SlotRules, Default: "RULE-SET,https://example.com/Surge/Google.list,Proxy"},
 		},
 	}}
-	set.Nodes = []*core.ConfigNode{
-		{ID: "t1", Type: core.ConfigText, Data: &core.TextData{Name: "mac", Text: "mac header"}},
-		{ID: "c1", Type: core.ConfigConfig, Data: &core.ConfigData{Name: "clash-mac", Template: "clash", Out: "clash/mac.yaml"}},
-		{ID: "c2", Type: core.ConfigConfig, Data: &core.ConfigData{Name: "clash-default", Template: "clash", Out: "clash/default.yaml"}},
+	set.Nodes = []*configs.ConfigNode{
+		{ID: "t1", Type: configs.ConfigText, Data: &configs.TextData{Name: "mac", Text: "mac header"}},
+		{ID: "c1", Type: configs.ConfigConfig, Data: &configs.ConfigData{Name: "clash-mac", Template: "clash", Out: "clash/mac.yaml"}},
+		{ID: "c2", Type: configs.ConfigConfig, Data: &configs.ConfigData{Name: "clash-default", Template: "clash", Out: "clash/default.yaml"}},
 	}
-	set.Edges = []core.Edge{{ID: "e1", Source: "t1", SourceHandle: "out", Target: "c1", TargetHandle: "header"}}
+	set.Edges = []configs.Edge{{ID: "e1", Source: "t1", SourceHandle: "out", Target: "c1", TargetHandle: "header"}}
 	return set
 }
 
@@ -192,10 +193,10 @@ func TestConfigsFetchesSingboxLinksAndOfflineUsesWhatWasFetched(t *testing.T) {
 	}))
 	defer srv.Close()
 	dir := home(t)
-	set := core.EmptyConfigs()
-	set.Templates = []*core.Template{{Name: "sb", Format: core.FormatSingbox, Body: `{"names": {{ json .Slots.l.Names }}}`,
-		Slots: []core.Slot{{Name: "l", Kind: core.SlotLink, Format: core.FormatSingbox, Default: srv.URL + "/sub"}}}}
-	set.Nodes = []*core.ConfigNode{{ID: "c", Type: core.ConfigConfig, Data: &core.ConfigData{Name: "sb", Template: "sb", Out: "sb.json"}}}
+	set := configs.EmptyConfigs()
+	set.Templates = []*configs.Template{{Name: "sb", Format: configs.FormatSingbox, Body: `{"names": {{ json .Slots.l.Names }}}`,
+		Slots: []configs.Slot{{Name: "l", Kind: configs.SlotLink, Format: configs.FormatSingbox, Default: srv.URL + "/sub"}}}}
+	set.Nodes = []*configs.ConfigNode{{ID: "c", Type: configs.ConfigConfig, Data: &configs.ConfigData{Name: "sb", Template: "sb", Out: "sb.json"}}}
 	writeConfigs(t, dir, set)
 
 	if code := run(context.Background(), []string{"configs", "--offline"}); code == 0 {
@@ -217,13 +218,23 @@ func TestConfigsWritesNothingWhenOneOfThemFails(t *testing.T) {
 	dir := home(t)
 	set := configsFixture("https://example.com/airport")
 	set.Templates[0].Body = "{{ .Slots.nope }}"
-	set.Nodes = append(set.Nodes, &core.ConfigNode{ID: "c3", Type: core.ConfigConfig, Data: &core.ConfigData{Name: "fine", Template: "ok", Out: "fine.txt"}})
-	set.Templates = append(set.Templates, &core.Template{Name: "ok", Format: core.FormatSurge, Body: "fine"})
+	set.Nodes = append(set.Nodes, &configs.ConfigNode{ID: "c3", Type: configs.ConfigConfig, Data: &configs.ConfigData{Name: "fine", Template: "ok", Out: "fine.txt"}})
+	set.Templates = append(set.Templates, &configs.Template{Name: "ok", Format: configs.FormatSurge, Body: "fine"})
 	writeConfigs(t, dir, set)
 	if code := run(context.Background(), []string{"configs"}); code == 0 {
 		t.Fatal("a config that does not render must fail the command")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "out", "configs", "fine.txt")); err == nil {
 		t.Error("a half-broken set must not be written")
+	}
+}
+
+func TestRollbackRefusesDryRunBeforeTouchingAnyServer(t *testing.T) {
+	dir := home(t)
+	if err := store.Write(store.GraphPath(dir), graph.Sample()); err != nil {
+		t.Fatal(err)
+	}
+	if code := run(context.Background(), []string{"rollback", "--dry-run"}); code == 0 {
+		t.Error("rollback has nothing to preview; --dry-run must be refused")
 	}
 }

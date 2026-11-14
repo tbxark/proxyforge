@@ -1,5 +1,5 @@
 // bundle-server serves the encrypted bundle that bundle-encrypt writes. It reads the text from a file, and reloads the file
-// whenever it changes, so a new bundle needs no restart. The tokens come with each request, as they do for the worker.
+// whenever it changes, so a new bundle needs no restart. The tokens come with each request.
 package main
 
 import (

@@ -2,6 +2,7 @@ package ops
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -17,46 +18,116 @@ type edit struct {
 	text string
 }
 
-// lineDiff is a line-based diff by longest common subsequence. Configs are a few hundred lines, so the quadratic table is fine.
+// maxEditDistance bounds the work (and memory) of the diff: past this many changed lines the two texts are simply
+// shown as one removed block and one added block, which is still a correct diff.
+const maxEditDistance = 2000
+
+// lineDiff is a line-based diff. The lines both texts start and end with are kept as they are; what lies between is
+// diffed by middleDiff.
 func lineDiff(oldLines, newLines []string) []edit {
-	n, m := len(oldLines), len(newLines)
-	// lcs[i][j] = length of the common subsequence of oldLines[i:] and newLines[j:]
-	lcs := make([][]int32, n+1)
-	for i := range lcs {
-		lcs[i] = make([]int32, m+1)
+	head := 0
+	for head < len(oldLines) && head < len(newLines) && oldLines[head] == newLines[head] {
+		head++
 	}
-	for i := n - 1; i >= 0; i-- {
-		for j := m - 1; j >= 0; j-- {
-			if oldLines[i] == newLines[j] {
-				lcs[i][j] = lcs[i+1][j+1] + 1
-			} else {
-				lcs[i][j] = max(lcs[i+1][j], lcs[i][j+1])
-			}
-		}
+	tail := 0
+	for tail < len(oldLines)-head && tail < len(newLines)-head && oldLines[len(oldLines)-1-tail] == newLines[len(newLines)-1-tail] {
+		tail++
 	}
-	var out []edit
-	i, j := 0, 0
-	for i < n && j < m {
-		switch {
-		case oldLines[i] == newLines[j]:
-			out = append(out, edit{' ', oldLines[i]})
-			i++
-			j++
-		case lcs[i+1][j] >= lcs[i][j+1]:
-			out = append(out, edit{'-', oldLines[i]})
-			i++
-		default:
-			out = append(out, edit{'+', newLines[j]})
-			j++
-		}
+	out := make([]edit, 0, len(newLines)+len(oldLines)-head-tail)
+	for _, line := range oldLines[:head] {
+		out = append(out, edit{' ', line})
 	}
-	for ; i < n; i++ {
-		out = append(out, edit{'-', oldLines[i]})
-	}
-	for ; j < m; j++ {
-		out = append(out, edit{'+', newLines[j]})
+	out = append(out, middleDiff(oldLines[head:len(oldLines)-tail], newLines[head:len(newLines)-tail])...)
+	for _, line := range oldLines[len(oldLines)-tail:] {
+		out = append(out, edit{' ', line})
 	}
 	return out
+}
+
+func replaceAll(oldLines, newLines []string) []edit {
+	out := make([]edit, 0, len(oldLines)+len(newLines))
+	for _, line := range oldLines {
+		out = append(out, edit{'-', line})
+	}
+	for _, line := range newLines {
+		out = append(out, edit{'+', line})
+	}
+	return out
+}
+
+// middleDiff is Myers' O(ND) difference: the work grows with the number of changed lines D, not with the size of the
+// files, so a few edits in a config of thousands of lines are cheap. A removal comes before the insertion it pairs with.
+func middleDiff(oldLines, newLines []string) []edit {
+	n, m := len(oldLines), len(newLines)
+	if n == 0 || m == 0 {
+		return replaceAll(oldLines, newLines)
+	}
+	limit := min(n+m, maxEditDistance)
+	off := limit + 1
+	v := make([]int, 2*limit+3) // v[off+k] is the furthest x reached on diagonal k = x - y
+	var trace [][]int           // trace[d] is v for diagonals -d..d after round d
+	found := -1
+	for d := 0; d <= limit && found < 0; d++ {
+		for k := -d; k <= d; k += 2 {
+			var x int
+			if k == -d || (k != d && v[off+k-1] < v[off+k+1]) {
+				x = v[off+k+1]
+			} else {
+				x = v[off+k-1] + 1
+			}
+			y := x - k
+			for x < n && y < m && oldLines[x] == newLines[y] {
+				x++
+				y++
+			}
+			v[off+k] = x
+			if x >= n && y >= m {
+				found = d
+				break
+			}
+		}
+		trace = append(trace, append([]int(nil), v[off-d:off+d+1]...))
+	}
+	if found < 0 {
+		return replaceAll(oldLines, newLines)
+	}
+	// Walk back from the end, newest round first, collecting the edits in reverse.
+	var rev []edit
+	x, y := n, m
+	for d := found; d > 0; d-- {
+		prev := trace[d-1]
+		at := func(k int) int { return prev[k+d-1] }
+		k := x - y
+		prevK := k - 1
+		if k == -d || (k != d && at(k-1) < at(k+1)) {
+			prevK = k + 1
+		}
+		prevX := at(prevK)
+		prevY := prevX - prevK
+		midX, midY := prevX+1, prevY // a removal moves right...
+		if prevK == k+1 {
+			midX, midY = prevX, prevY+1 // ...an insertion moves down
+		}
+		for x > midX && y > midY {
+			rev = append(rev, edit{' ', oldLines[x-1]})
+			x--
+			y--
+		}
+		if prevK == k+1 {
+			y--
+			rev = append(rev, edit{'+', newLines[y]})
+		} else {
+			x--
+			rev = append(rev, edit{'-', oldLines[x]})
+		}
+	}
+	for x > 0 && y > 0 {
+		rev = append(rev, edit{' ', oldLines[x-1]})
+		x--
+		y--
+	}
+	slices.Reverse(rev)
+	return rev
 }
 
 func splitLines(text string) []string {

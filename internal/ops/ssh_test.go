@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tbxark/proxy/internal/core"
+	"github.com/tbxark/proxy/internal/deploy"
 )
 
 // A stand-in for the ssh binary: checks it is called the way the tool promises (batch mode, "--" before the host) and
@@ -44,7 +44,7 @@ func TestSSHRunsScriptsThroughTheSSHBinaryWithQuotingAndStdin(t *testing.T) {
 	}
 
 	// a whole deployment through it
-	target := core.DeployTarget{Label: "sing-box", RemotePath: h.config, Container: "sing-box", Content: "NEW", Check: true}
+	target := deploy.DeployTarget{Label: "sing-box", RemotePath: h.config, Container: "sing-box", Content: "NEW", Check: true}
 	if err := DeployTarget(context.Background(), SSH("my-server"), target, DeployOptions{ObserveSeconds: 0.2}); err != nil {
 		t.Fatal(err)
 	}

@@ -13,14 +13,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tbxark/proxy/internal/core"
+	"github.com/tbxark/proxy/internal/graph"
+	"github.com/tbxark/proxy/internal/jsonobj"
 )
 
 // DefaultProbeURL answers 204 quickly from anywhere.
 const DefaultProbeURL = "https://www.gstatic.com/generate_204"
 
 type ProbeResult struct {
-	Node     core.ClientNode
+	Node     graph.ClientNode
 	OK       bool
 	HTTPCode int
 	MS       int64
@@ -59,24 +60,24 @@ func FindSingbox(explicit string) (string, error) {
 
 // ProbeConfig has one local SOCKS inbound per node, each routed to exactly that node's outbound. Anything else is
 // rejected, so a routing mistake can never turn into a false "reachable" through a direct connection.
-func ProbeConfig(nodes []core.ClientNode, ports []int) (core.Obj, error) {
+func ProbeConfig(nodes []graph.ClientNode, ports []int) (jsonobj.Obj, error) {
 	if len(ports) != len(nodes) {
 		return nil, fmt.Errorf("ProbeConfig needs one port per node")
 	}
 	inbounds, outbounds, rules := []any{}, []any{}, []any{}
 	for i, node := range nodes {
 		tag := fmt.Sprintf("probe-%d", i)
-		inbounds = append(inbounds, core.O("type", "socks", "tag", tag, "listen", "127.0.0.1", "listen_port", ports[i]))
-		outbounds = append(outbounds, core.SingboxOutbound(node))
-		rules = append(rules, core.O("inbound", tag, "outbound", node.Name))
+		inbounds = append(inbounds, jsonobj.O("type", "socks", "tag", tag, "listen", "127.0.0.1", "listen_port", ports[i]))
+		outbounds = append(outbounds, graph.SingboxOutbound(node))
+		rules = append(rules, jsonobj.O("inbound", tag, "outbound", node.Name))
 	}
-	rules = append(rules, core.O("action", "reject"))
-	return core.O(
-		"log", core.O("level", "warn", "timestamp", true),
-		"dns", core.O("servers", []any{core.O("type", "local", "tag", "local")}),
+	rules = append(rules, jsonobj.O("action", "reject"))
+	return jsonobj.O(
+		"log", jsonobj.O("level", "warn", "timestamp", true),
+		"dns", jsonobj.O("servers", []any{jsonobj.O("type", "local", "tag", "local")}),
 		"inbounds", inbounds,
 		"outbounds", outbounds,
-		"route", core.O("default_domain_resolver", "local", "rules", rules),
+		"route", jsonobj.O("default_domain_resolver", "local", "rules", rules),
 	), nil
 }
 
@@ -143,7 +144,7 @@ func (l *lockedBuffer) String() string {
 }
 
 // ProbeNodes starts one local sing-box with a SOCKS inbound per node and fetches the URL through each node.
-func ProbeNodes(ctx context.Context, nodes []core.ClientNode, o ProbeOptions) ([]ProbeResult, error) {
+func ProbeNodes(ctx context.Context, nodes []graph.ClientNode, o ProbeOptions) ([]ProbeResult, error) {
 	if len(nodes) == 0 {
 		return nil, nil
 	}

@@ -1,15 +1,14 @@
 package bundle
 
 import (
+	"encoding/json/v2"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
-
-	"encoding/json/v2"
 )
 
-// Pack encrypts the folder dir the way bundle/src/encrypt.js does. Each file is keyed by its slash-separated path
+// Pack encrypts the folder dir. Each file is keyed by its slash-separated path
 // relative to dir. A file whose path starts with a SPECIFIC_TOKEN prefix is encrypted with that token first; all the
 // files, encrypted or not, are then encrypted together with AUTH_TOKEN. It returns the text and the sorted file paths.
 func Pack(dir string, key Key) (text string, files []string, err error) {

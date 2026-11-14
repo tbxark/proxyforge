@@ -7,7 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/tbxark/proxy/internal/core"
+	"github.com/tbxark/proxy/internal/configs"
+	"github.com/tbxark/proxy/internal/issue"
 	"github.com/tbxark/proxy/internal/ops"
 	"github.com/tbxark/proxy/internal/store"
 )
@@ -40,7 +41,7 @@ func (s *server) putConfigs(w http.ResponseWriter, r *http.Request) {
 		send(w, http.StatusConflict, map[string]any{"error": "the file changed on disk", "revision": current})
 		return
 	}
-	set, err := core.ParseConfigs(req.State)
+	set, err := configs.ParseConfigs(req.State)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
@@ -70,13 +71,13 @@ type configsRequest struct {
 
 // configsReply is a render: what went wrong, the files, where they would be written, and where each link came from.
 type configsReply struct {
-	Issues  []core.Issue        `json:"issues"`
-	Outputs []core.ConfigOutput `json:"outputs"`
-	Dir     string              `json:"dir"`
-	Fetched []core.Fetched      `json:"fetched"`
+	Issues  []issue.Issue          `json:"issues"`
+	Outputs []configs.ConfigOutput `json:"outputs"`
+	Dir     string                 `json:"dir"`
+	Fetched []configs.Fetched      `json:"fetched"`
 }
 
-func (s *server) render(w http.ResponseWriter, r *http.Request, plan func(*core.ConfigSet, configsRequest) *core.ConfigPlan) (*configsReply, bool) {
+func (s *server) render(w http.ResponseWriter, r *http.Request, plan func(*configs.ConfigSet, configsRequest) *configs.ConfigPlan) (*configsReply, bool) {
 	body, ok := readJSON(w, r)
 	if !ok {
 		return nil, false
@@ -86,7 +87,7 @@ func (s *server) render(w http.ResponseWriter, r *http.Request, plan func(*core.
 		fail(w, http.StatusBadRequest, err)
 		return nil, false
 	}
-	set, err := core.ParseConfigs(req.State)
+	set, err := configs.ParseConfigs(req.State)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return nil, false
@@ -103,15 +104,15 @@ func (s *server) render(w http.ResponseWriter, r *http.Request, plan func(*core.
 	}
 	got := s.Fetcher.Fetch(r.Context(), p.URLs, mode)
 	result := p.Render(got)
-	reply := &configsReply{Issues: result.Issues, Outputs: result.Outputs, Dir: dir, Fetched: []core.Fetched{}}
+	reply := &configsReply{Issues: result.Issues, Outputs: result.Outputs, Dir: dir, Fetched: []configs.Fetched{}}
 	for _, url := range p.URLs {
 		reply.Fetched = append(reply.Fetched, got[url])
 	}
 	return reply, true
 }
 
-func planAll(set *core.ConfigSet, req configsRequest) *core.ConfigPlan {
-	return core.PlanConfigs(set, req.Only)
+func planAll(set *configs.ConfigSet, req configsRequest) *configs.ConfigPlan {
+	return configs.PlanConfigs(set, req.Only)
 }
 
 // compileConfigs renders the configs for the preview: the set as edited, the links as kept (or fetched again).
@@ -123,8 +124,8 @@ func (s *server) compileConfigs(w http.ResponseWriter, r *http.Request) {
 
 // previewTemplate renders one template with its defaults, before anything is wired.
 func (s *server) previewTemplate(w http.ResponseWriter, r *http.Request) {
-	reply, ok := s.render(w, r, func(set *core.ConfigSet, req configsRequest) *core.ConfigPlan {
-		return core.PlanTemplate(set, req.Template)
+	reply, ok := s.render(w, r, func(set *configs.ConfigSet, req configsRequest) *configs.ConfigPlan {
+		return configs.PlanTemplate(set, req.Template)
 	})
 	if ok {
 		send(w, http.StatusOK, reply)
@@ -138,7 +139,7 @@ func (s *server) writeConfigs(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if core.HasErrors(reply.Issues) || slices.ContainsFunc(reply.Outputs, func(o core.ConfigOutput) bool { return o.Error != "" }) {
+	if issue.HasErrors(reply.Issues) || slices.ContainsFunc(reply.Outputs, func(o configs.ConfigOutput) bool { return o.Error != "" }) {
 		send(w, http.StatusUnprocessableEntity, map[string]any{"error": "some configs have problems; fix them first", "issues": reply.Issues, "outputs": reply.Outputs})
 		return
 	}

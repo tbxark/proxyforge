@@ -14,7 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tbxark/proxy/internal/core"
+	"github.com/tbxark/proxy/internal/graph"
+	"github.com/tbxark/proxy/internal/issue"
 	"github.com/tbxark/proxy/internal/ops"
 	"github.com/tbxark/proxy/internal/store"
 )
@@ -46,7 +47,7 @@ type Options struct {
 func DefaultDeps() ops.Deps {
 	return ops.Deps{
 		RemoteFor: ops.SSH,
-		Probe: func(ctx context.Context, nodes []core.ClientNode) ([]ops.ProbeResult, error) {
+		Probe: func(ctx context.Context, nodes []graph.ClientNode) ([]ops.ProbeResult, error) {
 			bin, err := ops.FindSingbox("")
 			if err != nil {
 				return nil, err
@@ -131,6 +132,17 @@ func (s *server) guard(next http.Handler) http.Handler {
 	})
 }
 
+// rejectInvalid answers a request that needs a valid graph, listing what is wrong with it.
+func rejectInvalid(w http.ResponseWriter, result *graph.CompileResult) {
+	var errs []issue.Issue
+	for _, i := range result.Issues {
+		if i.Level == "error" {
+			errs = append(errs, i)
+		}
+	}
+	send(w, http.StatusUnprocessableEntity, map[string]any{"error": "the graph has errors; fix them first", "issues": errs})
+}
+
 func readJSON(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
 		send(w, http.StatusUnsupportedMediaType, map[string]any{"error": "content-type must be application/json"})
@@ -174,7 +186,7 @@ func (s *server) putState(w http.ResponseWriter, r *http.Request) {
 		send(w, http.StatusConflict, map[string]any{"error": "the file changed on disk", "revision": current})
 		return
 	}
-	g, err := core.ParseGraph(req.State)
+	g, err := graph.ParseGraph(req.State)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
@@ -200,19 +212,19 @@ func (s *server) putState(w http.ResponseWriter, r *http.Request) {
 }
 
 // autoWrite writes the files of the output nodes with `autoWrite` on; an invalid graph writes nothing.
-func (s *server) autoWrite(g *core.Graph) ([]store.Written, error) {
+func (s *server) autoWrite(g *graph.Graph) ([]store.Written, error) {
 	auto := map[string]bool{}
 	for _, n := range g.Nodes {
 		switch d := n.Data.(type) {
-		case *core.ServerData:
+		case *graph.ServerData:
 			auto[n.ID] = d.AutoWrite && d.Dir != ""
-		case *core.SubscriptionData:
+		case *graph.SubscriptionData:
 			auto[n.ID] = d.AutoWrite && d.Dir != ""
-		case *core.ProxyData:
+		case *graph.ProxyData:
 			auto[n.ID] = d.AutoWrite && d.Dir != ""
 		}
 	}
-	result := core.Compile(g)
+	result := graph.Compile(g)
 	if result.HasErrors() {
 		return nil, nil
 	}
@@ -234,20 +246,14 @@ func (s *server) writeFiles(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	g, err := core.ParseGraph(req.Graph)
+	g, err := graph.ParseGraph(req.Graph)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	result := core.Compile(g)
+	result := graph.Compile(g)
 	if result.HasErrors() {
-		var errs []core.Issue
-		for _, i := range result.Issues {
-			if i.Level == "error" {
-				errs = append(errs, i)
-			}
-		}
-		send(w, http.StatusUnprocessableEntity, map[string]any{"error": "the graph has errors; fix them first", "issues": errs})
+		rejectInvalid(w, result)
 		return
 	}
 	var want func(string) bool
@@ -277,20 +283,14 @@ func (s *server) generate(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	g, err := core.ParseGraph(req.Graph)
+	g, err := graph.ParseGraph(req.Graph)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	result := core.Compile(g)
+	result := graph.Compile(g)
 	if result.HasErrors() {
-		var errs []core.Issue
-		for _, i := range result.Issues {
-			if i.Level == "error" {
-				errs = append(errs, i)
-			}
-		}
-		send(w, http.StatusUnprocessableEntity, map[string]any{"error": "the graph has errors; fix them first", "issues": errs})
+		rejectInvalid(w, result)
 		return
 	}
 	home := filepath.Dir(s.StatePath)
@@ -352,12 +352,12 @@ func (s *server) compile(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	g, err := core.ParseGraph(body)
+	g, err := graph.ParseGraph(body)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	send(w, http.StatusOK, core.Compile(g))
+	send(w, http.StatusOK, graph.Compile(g))
 }
 
 // parse normalises a graph file the user picked (import): defaults filled, old shapes migrated.
@@ -366,7 +366,7 @@ func (s *server) parse(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	g, err := core.ParseGraph(body)
+	g, err := graph.ParseGraph(body)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
@@ -375,7 +375,7 @@ func (s *server) parse(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) sample(w http.ResponseWriter, r *http.Request) {
-	send(w, http.StatusOK, core.Sample())
+	send(w, http.StatusOK, graph.Sample())
 }
 
 func (s *server) static(w http.ResponseWriter, r *http.Request) {

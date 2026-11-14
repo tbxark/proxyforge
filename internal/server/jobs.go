@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/tbxark/proxy/internal/core"
+	"github.com/tbxark/proxy/internal/graph"
 	"github.com/tbxark/proxy/internal/ops"
 	"github.com/tbxark/proxy/internal/store"
 )
@@ -47,15 +47,9 @@ func (s *server) startJob(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	result := core.Compile(g)
+	result := graph.Compile(g)
 	if result.HasErrors() {
-		var errs []core.Issue
-		for _, i := range result.Issues {
-			if i.Level == "error" {
-				errs = append(errs, i)
-			}
-		}
-		send(w, http.StatusUnprocessableEntity, map[string]any{"error": "the graph has errors; fix them first", "issues": errs})
+		rejectInvalid(w, result)
 		return
 	}
 	if _, err := ops.SelectDeployments(result, req.Options.Servers); err != nil { // unknown server / nothing to do: 400 before a job exists
@@ -65,8 +59,12 @@ func (s *server) startJob(w http.ResponseWriter, r *http.Request) {
 	job, err := s.Jobs.Start(req.Kind, func(ctx context.Context, emit func(ops.JobEvent)) (bool, error) {
 		return ops.RunOperation(ctx, req.Kind, result, req.Options, s.Deps, emit)
 	})
-	if errors.Is(err, ops.ErrBusy) {
-		fail(w, http.StatusConflict, err)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, ops.ErrBusy) {
+			status = http.StatusConflict
+		}
+		fail(w, status, err)
 		return
 	}
 	send(w, http.StatusAccepted, map[string]any{"id": job.ID})

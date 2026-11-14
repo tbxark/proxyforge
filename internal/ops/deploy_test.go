@@ -8,16 +8,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tbxark/proxy/internal/core"
+	"github.com/tbxark/proxy/internal/deploy"
 )
 
-func newDeployFixture(t *testing.T) (*fakeHost, core.DeployTarget, DeployOptions, *[]string) {
+func newDeployFixture(t *testing.T) (*fakeHost, deploy.DeployTarget, DeployOptions, *[]string) {
 	h := newFakeHost(t)
 	var logs []string
 	o := DeployOptions{ObserveSeconds: 0.2, Report: func(step string, status StepStatus, detail, target string) {
 		logs = append(logs, step+":"+string(status))
 	}}
-	target := core.DeployTarget{Label: "sing-box", RemotePath: h.config, Container: "sing-box", Content: "NEW", Check: true, Version: "sing-box version"}
+	target := deploy.DeployTarget{Label: "sing-box", RemotePath: h.config, Container: "sing-box", Content: "NEW", Check: true, Version: "sing-box version"}
 	return h, target, o, &logs
 }
 
@@ -26,7 +26,7 @@ func exists(path string) bool { _, err := os.Stat(path); return err == nil }
 func TestDeployUploadsChecksBacksUpSwapsAndRestarts(t *testing.T) {
 	h, target, o, _ := newDeployFixture(t)
 	ctx := context.Background()
-	if err := Preflight(ctx, h.remote, []core.DeployTarget{target}, o.Report); err != nil {
+	if err := Preflight(ctx, h.remote, []deploy.DeployTarget{target}, o.Report); err != nil {
 		t.Fatal(err)
 	}
 	if err := DeployTarget(ctx, h.remote, target, o); err != nil {
@@ -103,7 +103,7 @@ func TestPreflightFailsBeforeChangingAnything(t *testing.T) {
 	if err := os.Remove(filepath.Join(h.docker, "sing-box.exists")); err != nil {
 		t.Fatal(err)
 	}
-	err := Preflight(context.Background(), h.remote, []core.DeployTarget{target}, o.Report)
+	err := Preflight(context.Background(), h.remote, []deploy.DeployTarget{target}, o.Report)
 	if err == nil || !strings.Contains(err.Error(), "preflight sing-box failed") {
 		t.Fatalf("err = %v", err)
 	}
@@ -122,7 +122,7 @@ func TestPreflightFailsWhenDirectoryIsNotWritable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Chmod(dir, 0o755)
-	err := Preflight(context.Background(), h.remote, []core.DeployTarget{target}, o.Report)
+	err := Preflight(context.Background(), h.remote, []deploy.DeployTarget{target}, o.Report)
 	if err == nil || !strings.Contains(err.Error(), "not writable") {
 		t.Fatalf("err = %v", err)
 	}

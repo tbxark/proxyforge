@@ -9,7 +9,7 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/tbxark/proxy/internal/core"
+	"github.com/tbxark/proxy/internal/deploy"
 )
 
 // Result is the outcome of one remote script.
@@ -58,7 +58,7 @@ func Run(ctx context.Context, env []string, stdin, name string, args ...string) 
 func SSH(host string) Remote {
 	return func(ctx context.Context, script, stdin string) (Result, error) {
 		// "--" keeps a host alias from ever being parsed as an ssh option.
-		return Run(ctx, nil, stdin, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", host, "sh -c "+core.Shq(script))
+		return Run(ctx, nil, stdin, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", host, "sh -c "+deploy.Shq(script))
 	}
 }
 
