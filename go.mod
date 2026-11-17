@@ -6,7 +6,7 @@ require (
 	filippo.io/age v1.3.2
 	github.com/sagernet/sing v0.9.7-0.20261023115459-5dc452e537bf
 	github.com/sagernet/sing-box v1.14.4
-	github.com/tbxark/sub-store-convert v0.0.0-20261117072402-d032b64c1558
+	github.com/tbxark/sub-store-convert/v2 v2.44.16
 	golang.org/x/crypto v0.59.0
 	golang.org/x/term v0.48.0
 )

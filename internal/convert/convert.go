@@ -8,7 +8,7 @@ import (
 	"sync"
 
 	"github.com/tbxark/proxy/internal/jsonobj"
-	subconvert "github.com/tbxark/sub-store-convert/packages/embed"
+	subconvert "github.com/tbxark/sub-store-convert/v2/packages/embed"
 )
 
 var (
