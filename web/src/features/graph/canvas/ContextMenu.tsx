@@ -1,6 +1,6 @@
 import { ChevronRight } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { cn } from '@/shared/lib/utils';
 
 export interface MenuItem {
@@ -54,6 +54,8 @@ function Row({ item, close, depth }: { item: MenuItem; close: () => void; depth:
         type="button"
         role="menuitem"
         disabled={item.disabled}
+        aria-haspopup={hasChildren ? 'menu' : undefined}
+        aria-expanded={hasChildren ? open : undefined}
         onClick={() => {
           if (hasChildren) return setOpen(o => !o);
           item.onSelect?.();
@@ -70,7 +72,7 @@ function Row({ item, close, depth }: { item: MenuItem; close: () => void; depth:
         {hasChildren && <ChevronRight className="text-muted-foreground" />}
       </button>
       {hasChildren && open && (
-        <div className={cn('absolute top-0 z-10 min-w-40 rounded-lg border bg-popover p-1 shadow-xl', flip ? 'right-full mr-0.5' : 'left-full ml-0.5')} role="menu" data-depth={depth + 1}>
+        <div className={cn('absolute top-0 z-10 min-w-40 origin-top-left animate-in rounded-lg border bg-popover p-1 shadow-xl fade-in-0 zoom-in-95 duration-100 ease-out', flip ? 'right-full mr-0.5 origin-top-right' : 'left-full ml-0.5')} role="menu" aria-label={item.label} data-depth={depth + 1}>
           <Items sections={[item.children!]} close={close} depth={depth + 1} />
         </div>
       )}
@@ -78,9 +80,10 @@ function Row({ item, close, depth }: { item: MenuItem; close: () => void; depth:
   );
 }
 
-/** A right-click menu at the pointer. It closes on any click elsewhere, Escape, scrolling and losing focus. */
+/** A right-click or Shift+F10 menu. It closes on any click elsewhere, Escape, scrolling and losing focus. */
 export function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
+  const returnTo = useRef<HTMLElement | null>(null);
   const [place, setPlace] = useState({ x: menu.x, y: menu.y });
 
   // Keep the menu inside the window.
@@ -89,6 +92,29 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () =>
     if (!box) return;
     setPlace({ x: Math.max(4, Math.min(menu.x, window.innerWidth - box.width - 4)), y: Math.max(4, Math.min(menu.y, window.innerHeight - box.height - 4)) });
   }, [menu]);
+
+  // The menu takes focus (first item) so it can be walked with the keyboard, and gives it back when it closes.
+  useEffect(() => {
+    returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    ref.current?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus();
+    return () => {
+      if (returnTo.current?.isConnected) returnTo.current.focus();
+    };
+  }, []);
+
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Home' && event.key !== 'End') return;
+    const items = [...(ref.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? [])];
+    if (items.length === 0) return;
+    event.preventDefault();
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    const last = items.length - 1;
+    const next = event.key === 'Home' ? 0
+      : event.key === 'End' ? last
+        : event.key === 'ArrowDown' ? (current >= last ? 0 : current + 1)
+          : (current <= 0 ? last : current - 1);
+    items[next]?.focus();
+  };
 
   useEffect(() => {
     const outside = (event: Event) => {
@@ -112,7 +138,7 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () =>
   }, [onClose]);
 
   return (
-    <div ref={ref} role="menu" className="fixed z-50 min-w-48 rounded-xl border bg-popover/95 p-1 shadow-2xl backdrop-blur-xl" style={{ left: place.x, top: place.y }} onContextMenu={event => event.preventDefault()}>
+    <div ref={ref} role="menu" aria-label={menu.title ?? 'Canvas menu'} onKeyDown={onKeyDown} className="fixed z-50 min-w-48 origin-top-left animate-in rounded-xl border bg-popover/95 p-1 shadow-2xl backdrop-blur-xl fade-in-0 zoom-in-95 duration-150 ease-out" style={{ left: place.x, top: place.y }} onContextMenu={event => event.preventDefault()}>
       {menu.title && <div className="px-2.5 py-1 text-[11px] font-medium text-muted-foreground">{menu.title}</div>}
       <Items sections={menu.sections} close={onClose} depth={0} />
     </div>

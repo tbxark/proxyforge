@@ -31,7 +31,7 @@ func serve(ctx context.Context, graphPath string, o *options) error {
 	fmt.Println("Web UI:     ", url)
 	fmt.Println("Graph file: ", graphPath, " (edit it by hand or in the UI; changes sync both ways)")
 	if ui == nil {
-		fmt.Println("Note: this binary has no web UI built in; run \"make build\", or use \"make dev\" for development.")
+		fmt.Println("Note: this binary has no web UI built in; run \"make install\", or use \"make dev\" for development.")
 	}
 	if o.open {
 		openBrowser(url)

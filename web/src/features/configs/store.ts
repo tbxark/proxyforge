@@ -194,7 +194,13 @@ export const useConfigsStore = create<ConfigsState>((set, get) => {
     isValidConnection: connection => acceptable(get(), connection),
 
     addNode: (kind, position) => set(s => ({ nodes: [...s.nodes.map(n => ({ ...n, selected: false })), { id: newId(kind), type: kind, position, data: defaultData(kind) as unknown as Record<string, unknown>, selected: true }] })),
-    updateData: (id, patch) => set(s => ({ nodes: s.nodes.map(n => (n.id === id ? { ...n, data: { ...n.data, ...patch } } : n)) })),
+    updateData: (id, patch) => set((s) => {
+      const nodes = s.nodes.map(n => (n.id === id ? { ...n, data: { ...n.data, ...patch } } : n));
+      if (!('format' in patch)) return { nodes };
+      const next = { ...s, nodes };
+      // A link's format is part of what a slot accepts, so a change drops wires the slot no longer takes.
+      return { nodes, edges: s.edges.filter(e => e.source !== id || acceptable(next, e, e.id)) };
+    }),
     removeNode: id => set(s => ({ nodes: s.nodes.filter(n => n.id !== id), edges: s.edges.filter(e => e.source !== id && e.target !== id) })),
 
     editTemplate: name => set({ editingTemplate: name }),

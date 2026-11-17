@@ -44,16 +44,16 @@ export function TemplateDialog() {
   return (
     <Dialog open={!!template} onOpenChange={open => !open && close('')}>
       {template && (
-        <DialogContent className="flex h-[90vh] w-[min(1400px,95vw)] flex-col" onOpenAutoFocus={event => event.preventDefault()}>
+        <DialogContent className="flex h-[90dvh] w-[min(1400px,95vw)] flex-col" onOpenAutoFocus={event => event.preventDefault()}>
           <div className="border-b px-5 py-3">
             <DialogTitle className="text-sm font-semibold">Template · {template.name}</DialogTitle>
             <DialogDescription className="text-[11px] text-muted-foreground">Changes save immediately. Configs using this template update too.</DialogDescription>
           </div>
-          <div className="grid min-h-0 flex-1 grid-cols-2">
-            <section className="flex min-h-0 flex-col gap-3 overflow-auto border-r p-4">
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:grid lg:grid-cols-2 lg:overflow-hidden">
+            <section className="flex shrink-0 flex-col gap-3 border-b p-4 lg:min-h-0 lg:shrink lg:overflow-auto lg:border-r lg:border-b-0">
               <Editor template={template} />
             </section>
-            <section className="flex min-h-0 flex-col gap-2 p-4">
+            <section className="flex shrink-0 flex-col gap-2 p-4 lg:min-h-0 lg:shrink">
               <div className="flex items-center gap-2">
                 <h2 className="text-xs font-medium">Trial render with defaults</h2>
                 {busy && <Loader2 className="size-3 animate-spin text-sky-400" />}
@@ -64,7 +64,7 @@ export function TemplateDialog() {
               {error && <p className="rounded-lg bg-red-500/10 px-3 py-2 text-xs whitespace-pre-wrap text-red-300">{error}</p>}
               {preview?.issues.map((issue, index) => <p key={index} className="rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-300">{issue.message}</p>)}
               {output?.error && <p className="rounded-lg bg-red-500/10 px-3 py-2 font-mono text-xs whitespace-pre-wrap text-red-300">{output.error}</p>}
-              {output?.content && <pre className="min-h-0 flex-1 overflow-auto rounded-lg border bg-card p-3 font-mono text-[11px] leading-relaxed">{output.content}</pre>}
+              {output?.content && <pre className="min-h-56 flex-1 overflow-auto rounded-lg border bg-card p-3 font-mono text-[11px] leading-relaxed">{output.content}</pre>}
             </section>
           </div>
         </DialogContent>
@@ -81,7 +81,7 @@ function Editor({ template }: { template: Template }) {
   const used = useConfigsStore(s => s.nodes.filter(n => n.type === 'config' && (n.data as { template?: string }).template === template.name).length);
   return (
     <>
-      <div className="grid grid-cols-[1fr_9rem_auto] items-end gap-2">
+      <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-[1fr_9rem_auto]">
         <div className="flex flex-col gap-1.5"><Label>Name</Label><CommitInput value={template.name} validate={name => templateNameError(name, templates, template.name)} onCommit={name => updateTemplate(template.name, { name })} /></div>
         <div className="flex flex-col gap-1.5"><Label>Format</Label><Select<TemplateFormat> value={template.format} options={TEMPLATE_FORMATS} onValueChange={format => updateTemplate(template.name, { format })} /></div>
         <Button variant="outline" size="icon-sm" title="Delete this template" onClick={() => { if (confirm(`Delete template "${template.name}"? ${used} config(s) using it will lose their wiring.`)) { removeTemplate(template.name); } }}><Trash2 /></Button>
@@ -95,8 +95,8 @@ function Editor({ template }: { template: Template }) {
         </p>
       </div>
       <div className="flex flex-col gap-2">
-        <div className="flex items-center gap-2">
-          <Label>Slots</Label>
+        <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
+          <Label className="pt-0.5">Slots</Label>
           <span className="text-[11px] text-muted-foreground">Filled by wires; unwired slots use the default (a link's default is its address)</span>
           <div className="flex-1" />
           <Button size="xs" variant="outline" onClick={() => addSlot(template.name)}><Plus />Add slot</Button>

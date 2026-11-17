@@ -158,15 +158,13 @@ func Run(ctx context.Context, nodes []graph.ClientNode, o Options) ([]Result, er
 	results := make([]Result, len(nodes))
 	var wg sync.WaitGroup
 	for i, node := range nodes {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			results[i] = fetch(ctx, node, target, timeout, dial)
 			if err, ok := routeErrs.Load(node.Name); ok && !results[i].OK {
 				results[i].Error = err.(error).Error()
 			}
 			results[i].Log = sink.forNode(node.Name)
-		}()
+		})
 	}
 	wg.Wait()
 	return results, nil
@@ -207,8 +205,13 @@ func fetch(ctx context.Context, node graph.ClientNode, target string, timeout ti
 	// result is read.
 	var t stamps
 	trace := &httptrace.ClientTrace{
-		TLSHandshakeStart:    func() { t.set(&t.tlsStart) },
-		TLSHandshakeDone:     func(tls.ConnectionState, error) { t.set(&t.tlsDone) },
+		TLSHandshakeStart: func() { t.set(&t.tlsStart) },
+		// A handshake that fails never finished, so a timeout still names this step.
+		TLSHandshakeDone: func(_ tls.ConnectionState, err error) {
+			if err == nil {
+				t.set(&t.tlsDone)
+			}
+		},
 		GotFirstResponseByte: func() { t.set(&t.firstByte) },
 	}
 	client := &http.Client{
@@ -218,8 +221,13 @@ func fetch(ctx context.Context, node graph.ClientNode, target string, timeout ti
 			// The transport times nothing when it is given its own dialer, so the connection is timed here.
 			DialContext: func(_ context.Context, network, address string) (net.Conn, error) {
 				t.set(&t.connectStart)
-				defer t.set(&t.connectDone)
-				return dial(ctx, node, network, address)
+				conn, err := dial(ctx, node, network, address)
+				// A dial that fails or is cancelled never connected. Marking it done would make a timeout look like
+				// it happened later, while waiting for the response.
+				if err == nil {
+					t.set(&t.connectDone)
+				}
+				return conn, err
 			},
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -236,8 +244,7 @@ func fetch(ctx context.Context, node graph.ClientNode, target string, timeout ti
 	result.MS = time.Since(started).Milliseconds()
 	result.ConnectMS, result.TLSMS, result.FirstByteMS = t.phases(time.Now())
 	if err != nil {
-		var urlErr *url.Error // its `Get "<url>":` prefix repeats what the line already says
-		if errors.As(err, &urlErr) {
+		if urlErr, ok := errors.AsType[*url.Error](err); ok { // its `Get "<url>":` prefix repeats what the line already says
 			err = urlErr.Err
 		}
 		result.Error = err.Error()

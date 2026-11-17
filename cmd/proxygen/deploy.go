@@ -117,8 +117,12 @@ func operate(ctx context.Context, kind ops.JobKind, result *graph.CompileResult,
 		if kind == ops.KindFirewall {
 			preview = ops.KindFirewall
 		}
-		if _, err := ops.RunOperation(ctx, preview, result, options, deps, printEvent); err != nil {
+		ok, err := ops.RunOperation(ctx, preview, result, options, deps, printEvent)
+		if err != nil {
 			return err
+		}
+		if !ok {
+			return errors.New("finished with problems")
 		}
 		fmt.Println("Dry run: nothing was changed.")
 		return nil

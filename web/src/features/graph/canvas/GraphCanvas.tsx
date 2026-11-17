@@ -4,6 +4,7 @@ import { lookOf } from '@/features/graph/nodes/categories.ts';
 import { NODE_TYPES } from '@/features/graph/nodes/nodes.tsx';
 import type { NodeKind } from '@/features/graph/model/index.ts';
 import { useGraphStore } from '@/features/graph/store/graph.ts';
+import { motionMs } from '@/shared/lib/motion';
 import { useUiStore } from '@/features/graph/store/ui.ts';
 import { ContextMenu } from './ContextMenu.tsx';
 import type { MenuState } from './ContextMenu.tsx';
@@ -25,10 +26,29 @@ export function GraphCanvas({ loadId }: { loadId: number }) {
       const width = window.innerWidth - 60;
       const height = window.innerHeight - 140;
       const zoom = Math.min(1, Math.max(0.5, Math.min(width / bounds.width, height / bounds.height)));
-      void setViewport({ x: 30 - bounds.x * zoom, y: 30 - bounds.y * zoom, zoom }, { duration: 300 });
+      void setViewport({ x: 30 - bounds.x * zoom, y: 30 - bounds.y * zoom, zoom }, { duration: motionMs(300) });
     }, 80);
     return () => clearTimeout(timer);
   }, [loadId, getNodes, setViewport]);
+
+  // Shift+F10 (or the Menu key) opens the same node menu from the keyboard, at the selected node.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) return;
+      if (window.location.hash && !/^#\/?$/.test(window.location.hash)) return; // the hidden page must not answer
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      const selected = useGraphStore.getState().nodes.filter(n => n.selected);
+      const first = selected[0];
+      if (!first) return;
+      event.preventDefault();
+      const node = document.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(first.id)}"]`);
+      const box = node?.getBoundingClientRect();
+      setMenu(nodeMenu(box ? box.left + 24 : 24, box ? box.top + 24 : 24, first.id) ?? null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   return (
     <>
@@ -45,7 +65,7 @@ export function GraphCanvas({ loadId }: { loadId: number }) {
       onPaneContextMenu={(event) => {
         event.preventDefault();
         const e = event as MouseEvent;
-        setMenu(paneMenu(e.clientX, e.clientY, { flowPosition: screenToFlowPosition({ x: e.clientX, y: e.clientY }), fitView: () => void fitView({ duration: 300 }) }));
+        setMenu(paneMenu(e.clientX, e.clientY, { flowPosition: screenToFlowPosition({ x: e.clientX, y: e.clientY }), fitView: () => void fitView({ duration: motionMs(300) }) }));
       }}
       onNodeDoubleClick={(event) => {
         if (!(event.target as HTMLElement).closest('input, textarea, button, select, [role=combobox]')) useUiStore.getState().showTab('node'); // not while editing a field

@@ -30,7 +30,7 @@ export function watchFile(onRevision: (revision: string) => void): () => void {
 /** Renders the graph being edited (saved or not): issues, generated files, deployment plans. */
 export const compileGraph = (graph: Graph) => post<CompileResult>('/api/compile', graph);
 
-/** Normalises a graph file the user picked: defaults filled, old shapes migrated, or an error saying what is wrong. */
+/** Normalises a graph file the user picked: defaults filled, unknown fields dropped, or an error saying what is wrong. */
 export const importGraph = (text: string) => post<Graph>('/api/parse', text);
 
 export interface WriteOutcome { written: Array<{ nodeId: string; path: string }> }

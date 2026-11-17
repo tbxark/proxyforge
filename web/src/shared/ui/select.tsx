@@ -1,6 +1,7 @@
 import { Check, ChevronDown } from 'lucide-react';
 import { Select as SelectPrimitive } from 'radix-ui';
 import { cn } from '@/shared/lib/utils';
+import { useFieldControl } from '@/shared/ui/field-context';
 
 export interface Option<T extends string> {
   value: T;
@@ -8,13 +9,15 @@ export interface Option<T extends string> {
 }
 
 /** shadcn-style select with a flat options API. */
-export function Select<T extends string>({ value, options, onValueChange, className }: { value: T; options: Array<Option<T>>; onValueChange: (value: T) => void; className?: string }) {
+export function Select<T extends string>({ value, options, onValueChange, className, id }: { value: T; options: Array<Option<T>>; onValueChange: (value: T) => void; className?: string; id?: string }) {
+  const field = useFieldControl();
   return (
     <SelectPrimitive.Root value={value} onValueChange={v => onValueChange(v as T)}>
       <SelectPrimitive.Trigger
+        id={id ?? field?.id}
         data-slot="select-trigger"
         className={cn(
-          'flex h-8 w-full items-center justify-between gap-2 rounded-md border border-input bg-transparent px-2.5 text-xs shadow-xs transition-colors focus-visible:border-ring focus-visible:ring-[2px] focus-visible:ring-ring/50 focus-visible:outline-none data-[placeholder]:text-muted-foreground',
+          'flex h-8 w-full items-center justify-between gap-2 rounded-md border border-input bg-transparent px-2.5 text-base shadow-xs transition-colors focus-visible:border-ring focus-visible:ring-[2px] focus-visible:ring-ring/50 focus-visible:outline-none data-[placeholder]:text-muted-foreground sm:text-xs',
           className,
         )}
       >
@@ -27,7 +30,7 @@ export function Select<T extends string>({ value, options, onValueChange, classN
         <SelectPrimitive.Content
           position="popper"
           sideOffset={4}
-          className="z-50 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-xl data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
+          className="z-50 min-w-[var(--radix-select-trigger-width)] origin-[var(--radix-select-content-transform-origin)] overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-xl data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=open]:duration-150 data-[state=open]:ease-out"
         >
           <SelectPrimitive.Viewport className="p-1">
             {options.map(option => (

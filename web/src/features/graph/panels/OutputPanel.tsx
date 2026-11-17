@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { toast } from 'sonner';
 import { Button } from '@/shared/ui/button';
+import { Field } from '@/shared/ui/fields';
 import { Input } from '@/shared/ui/input';
 import { downloadBlob } from '@/shared/lib/files.ts';
 import { createZip } from '@/shared/lib/zip.ts';
@@ -14,6 +15,7 @@ import { generateFiles, writeFiles } from '@/features/graph/api.ts';
 import { describeFiles } from '@/features/graph/files-view.ts';
 import type { FilesView } from '@/features/graph/files-view.ts';
 import { cn } from '@/shared/lib/utils';
+import { motionMs } from '@/shared/lib/motion';
 
 /** The generated files, what they are for, and where each one also goes on disk. */
 export function FilesPanel() {
@@ -67,8 +69,10 @@ export function FilesPanel() {
             <Button variant="outline" size="icon-sm" title="Download this file" onClick={() => downloadBlob(file.path.split('/').pop() ?? 'file', file.content)}><Download /></Button>
           </div>
           <pre className="max-h-[50vh] min-h-40 overflow-auto rounded-lg border bg-card p-3 font-mono text-[11px] leading-relaxed">{file.content}</pre>
-          <div className="flex items-center gap-2">
-            <Input className="min-w-0 flex-1 font-mono" value={outDir} spellCheck={false} placeholder="Output directory (blank: ~/.config/proxygen/out)" title="~ is your home directory; relative paths resolve against ~/.config/proxygen" onChange={e => setOutDir(e.target.value)} />
+          <div className="flex items-end gap-2">
+            <Field className="min-w-0 flex-1" label="Output directory" hint="Blank uses ~/.config/proxygen/out. ~ is your home; relative paths start there.">
+              <Input className="font-mono" value={outDir} spellCheck={false} placeholder="~/.config/proxygen/out" onChange={e => setOutDir(e.target.value)} />
+            </Field>
             <Button size="sm" onClick={() => void writeEverything()} title="Write all files above (server configs, client subscriptions and proxies) to this directory. The files contain passwords."><HardDriveDownload />Write all ({result.files.length})</Button>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -111,7 +115,7 @@ export function IssuesPanel() {
                   <button
                     type="button"
                     disabled={!issue.nodeId}
-                    onClick={() => issue.nodeId && fitView({ nodes: [{ id: issue.nodeId }], duration: 400, maxZoom: 1, padding: 0.6 })}
+                    onClick={() => issue.nodeId && fitView({ nodes: [{ id: issue.nodeId }], duration: motionMs(400), maxZoom: 1, padding: 0.6 })}
                     className="flex w-full cursor-pointer items-start gap-2 rounded-lg border bg-card px-3 py-2 text-left text-xs transition-colors hover:bg-accent disabled:cursor-default"
                   >
                     {issue.level === 'error' ? <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-red-400" /> : <Info className="mt-0.5 size-3.5 shrink-0 text-amber-400" />}

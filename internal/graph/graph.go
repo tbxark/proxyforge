@@ -112,7 +112,7 @@ type HubData struct {
 }
 
 // SplitData divides the nodes of the servers wired into it. Mode says how (see splitModes); Rules are used by the
-// modes that match on them. An empty mode is the older split by exit.
+// modes that match on them. An empty mode splits by exit.
 type SplitData struct {
 	Name  string   `json:"name"`
 	Mode  string   `json:"mode,omitempty"`
@@ -187,7 +187,7 @@ func DefaultData(kind Kind) any {
 	case KindProxy:
 		return &ProxyData{Protocol: "trojan", Ports: "443", Publish: true}
 	case KindServer:
-		return &ServerData{Enabled: true, HostRule: "{port}", SkipVerify: true, Generate: true}
+		return &ServerData{Enabled: true, HostRule: "{port}", Generate: true}
 	case KindDirect:
 		return &DirectData{}
 	case KindWarp:

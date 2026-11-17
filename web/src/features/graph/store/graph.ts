@@ -2,7 +2,7 @@ import { applyEdgeChanges, applyNodeChanges } from '@xyflow/react';
 import type { Connection, Edge, EdgeChange, Node, NodeChange } from '@xyflow/react';
 import { create } from 'zustand';
 import { toast } from 'sonner';
-import { canConnect, handleTone, newId, newNode, splitModeOf } from '@/features/graph/model/index.ts';
+import { canConnect, handleTone, newId, newNode, splitModeOf, splitWireKept } from '@/features/graph/model/index.ts';
 import type { FrameData, Tone } from '@/features/graph/model/index.ts';
 import { absolutePosition, fitFrames, framesIn, frameStyle, groupNodes, groupableCategories, toggleFrame, ungroupFrames } from './frames.ts';
 import type { Graph, GraphNode, NodeKind } from '@/features/graph/model/index.ts';
@@ -31,7 +31,10 @@ function styleEdge(edge: Edge, nodes: FlowNode[]): Edge {
 function connect(edges: Edge[], connection: Connection, nodes: FlowNode[]): Edge[] {
   const same = (e: Edge) => e.source === connection.source && e.sourceHandle === connection.sourceHandle && e.target === connection.target && e.targetHandle === connection.targetHandle;
   if (edges.some(same)) return edges;
-  const kept = connection.sourceHandle === 'egress' ? edges.filter(e => !(e.source === connection.source && e.sourceHandle === 'egress')) : edges;
+  const source = nodes.find(n => n.id === connection.source);
+  // A proxy has one exit, and an exit set hands that exit on to one place.
+  const exclusive = connection.sourceHandle === 'egress' || (source?.type === 'exitHub' && connection.sourceHandle === 'out');
+  const kept = exclusive ? edges.filter(e => !(e.source === connection.source && e.sourceHandle === connection.sourceHandle)) : edges;
   const edge = styleEdge({ id: `${connection.source}:${connection.sourceHandle}->${connection.target}:${connection.targetHandle}`, source: connection.source, target: connection.target, sourceHandle: connection.sourceHandle, targetHandle: connection.targetHandle }, nodes);
   return [...kept, edge];
 }
@@ -277,11 +280,17 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   },
   updateData: (id, patch) => set((state) => {
     const node = state.nodes.find(n => n.id === id);
-    // A split's outputs are named for its mode, so switching the mode leaves every wire out of it pointing at nothing.
-    const modeChanged = node?.type === 'split' && 'mode' in patch && patch.mode !== splitModeOf(node.data);
+    const nextData = node ? { ...node.data, ...patch } : patch;
+    let edges = state.edges;
+    if (node?.type === 'split') {
+      // Outputs are named for the mode, so a different mode leaves every wire pointing at nothing.
+      if ('mode' in patch && patch.mode !== splitModeOf(node.data)) edges = edges.filter(e => e.source !== id);
+      // A removed port or name rule is no longer an output.
+      else if ('rules' in patch) edges = edges.filter(e => e.source !== id || splitWireKept(nextData, e.sourceHandle ?? ''));
+    }
     return {
-      nodes: state.nodes.map(n => (n.id === id ? { ...n, data: { ...n.data, ...patch } } : n)),
-      edges: modeChanged ? state.edges.filter(e => e.source !== id) : state.edges,
+      nodes: state.nodes.map(n => (n.id === id ? { ...n, data: nextData } : n)),
+      edges,
     };
   }),
   removeNode: id => set((state) => {

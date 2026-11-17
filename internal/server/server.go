@@ -358,7 +358,7 @@ func (s *server) compile(w http.ResponseWriter, r *http.Request) {
 	send(w, http.StatusOK, graph.Compile(g))
 }
 
-// parse normalises a graph file the user picked (import): defaults filled, old shapes migrated.
+// parse normalises a graph file the user picked (import): defaults filled, unknown fields dropped.
 func (s *server) parse(w http.ResponseWriter, r *http.Request) {
 	body, ok := readJSON(w, r)
 	if !ok {
@@ -389,7 +389,7 @@ func (s *server) secret(w http.ResponseWriter, r *http.Request) {
 func (s *server) static(w http.ResponseWriter, r *http.Request) {
 	if s.UI == nil {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		_, _ = io.WriteString(w, "The web UI is not built into this binary.\nDevelopment: run \"make dev\" and open the Vite address.\nProduction: run \"make build\".\n")
+		_, _ = io.WriteString(w, "The web UI is not built into this binary.\nDevelopment: run \"make dev\" and open the Vite address.\nProduction: run \"make install\".\n")
 		return
 	}
 	name := strings.TrimPrefix(r.URL.Path, "/")

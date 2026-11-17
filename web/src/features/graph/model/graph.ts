@@ -125,7 +125,7 @@ export interface SplitData {
   rules?: string[];
 }
 
-/** The mode a split node divides by (an unset mode is the older split by exit). */
+/** The mode a split node divides by (an unset mode splits by exit). */
 export function splitModeOf(data: unknown): SplitMode {
   return (data as Partial<SplitData> | undefined)?.mode ?? 'exit';
 }
@@ -138,6 +138,16 @@ export function splitHandle(mode: SplitMode, key: string): string {
 /** Whether a handle is an output of a split that divides by the mode it has now. */
 export function isSplitOutput(data: unknown, handle: string): boolean {
   return handle.startsWith(`${splitModeOf(data)}:`);
+}
+
+/** Whether a wire out of a split still names one of its outputs. A removed port or name rule drops its wire; other modes keep every wire of that mode. */
+export function splitWireKept(data: unknown, handle: string): boolean {
+  const mode = splitModeOf(data);
+  const prefix = `${mode}:`;
+  if (!handle.startsWith(prefix)) return false;
+  if (mode !== 'port' && mode !== 'name') return true;
+  const key = handle.slice(prefix.length);
+  return key === '' || ((data as SplitData).rules ?? []).includes(key);
 }
 
 /**

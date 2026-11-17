@@ -10,7 +10,7 @@ export function DropdownMenuContent({ className, sideOffset = 6, ...props }: Rea
     <Primitive.Portal>
       <Primitive.Content
         sideOffset={sideOffset}
-        className={cn('z-50 min-w-48 rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95', className)}
+        className={cn('z-50 min-w-48 origin-[var(--radix-dropdown-menu-content-transform-origin)] rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=open]:duration-150 data-[state=open]:ease-out', className)}
         {...props}
       />
     </Primitive.Portal>

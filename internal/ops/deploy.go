@@ -124,16 +124,21 @@ func DeployTarget(ctx context.Context, remote Remote, t deploy.DeployTarget, o D
 	settle, observe := o.timing()
 	o.report("health", StepRunning, "", label)
 	health, err := remote(ctx, deploy.HealthScript(t, settle, observe), "")
-	if err != nil {
-		return err
-	}
-	if health.Code == 0 {
+	if err == nil && health.Code == 0 {
 		o.report("health", StepOK, t.Container+" is running", label)
 		reportVersion(ctx, remote, t, o.Report)
 		return nil
 	}
-	o.report("health", StepFailed, fmt.Sprintf("%s is unhealthy\n%s", t.Container, health.Output()), label)
+	detail := fmt.Sprintf("%s is unhealthy\n%s", t.Container, health.Output())
+	if err != nil {
+		detail = err.Error()
+	}
+	o.report("health", StepFailed, detail, label)
+	return restorePrevious(ctx, remote, t, o, label)
+}
 
+// restorePrevious puts the backup back after the new file is already live. The health check failed, or it could not be run.
+func restorePrevious(ctx context.Context, remote Remote, t deploy.DeployTarget, o DeployOptions, label string) error {
 	o.report("rollback", StepRunning, "", label)
 	rollback, err := remote(ctx, deploy.RollbackScript(t), "")
 	if err != nil {
@@ -143,6 +148,7 @@ func DeployTarget(ctx context.Context, remote Remote, t deploy.DeployTarget, o D
 		o.report("rollback", StepFailed, rollback.Output(), label)
 		return &DeployError{Message: "unhealthy and rollback failed\n" + rollback.Output()}
 	}
+	settle, observe := o.timing()
 	after, err := remote(ctx, deploy.HealthScript(t, settle, observe), "")
 	if err != nil {
 		return err

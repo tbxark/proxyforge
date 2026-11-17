@@ -113,15 +113,25 @@ func writeKey(path string, key Key) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	// The whole file is written beside the destination and linked into place. A short write never leaves a key.json that later loads refuse to replace.
+	temp, err := os.CreateTemp(filepath.Dir(path), ".key-*.tmp")
 	if err != nil {
 		return err
 	}
-	if _, err := f.Write(append(data, '\n')); err != nil {
-		f.Close()
+	tmpName := temp.Name()
+	defer os.Remove(tmpName)
+	if err := temp.Chmod(0o600); err != nil {
+		temp.Close()
 		return err
 	}
-	return f.Close()
+	if _, err := temp.Write(append(data, '\n')); err != nil {
+		temp.Close()
+		return err
+	}
+	if err := temp.Close(); err != nil {
+		return err
+	}
+	return os.Link(tmpName, path)
 }
 
 func topFolders(dir string) ([]string, error) {

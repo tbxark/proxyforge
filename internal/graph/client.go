@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tbxark/proxy/internal/convert"
 	"github.com/tbxark/proxy/internal/jsonobj"
 )
 
@@ -80,10 +81,14 @@ func SingboxSubscription(nodes []ClientNode, extras []ExtraNode) string {
 	return jsonobj.MarshalIndent(jsonobj.O("outbounds", SingboxOutbounds(nodes, extras)))
 }
 
-func clashProxy(n ClientNode) jsonobj.Obj {
+func mihomoProxy(n ClientNode) jsonobj.Obj {
 	switch n.Protocol {
 	case "snell":
-		return jsonobj.O("name", n.Name, "type", "snell", "server", n.Host, "port", n.Port, "psk", n.Password, "version", 6, "udp", true)
+		o := jsonobj.O("name", n.Name, "type", "snell", "server", n.Host, "port", n.Port, "psk", n.Password, "version", 6, "udp", true)
+		if n.TFO {
+			o = o.Set("tfo", true)
+		}
+		return o
 	case "shadowsocks":
 		return jsonobj.O("name", n.Name, "type", "ss", "server", n.Host, "port", n.Port, "cipher", n.Method, "password", n.Password, "udp", true)
 	case "vless":
@@ -104,145 +109,96 @@ func clashProxy(n ClientNode) jsonobj.Obj {
 	return o
 }
 
-// clashItems are the YAML list items (`- name: ...`) of every proxy of a subscription, at the given indent.
-func clashItems(nodes []ClientNode, extras []ExtraNode, indent int) []string {
-	var lines []string
+// mihomoProxies are the mihomo proxies of a subscription: its nodes, then the hand-written extras.
+func mihomoProxies(nodes []ClientNode, extras []ExtraNode) []jsonobj.Obj {
+	var proxies []jsonobj.Obj
 	for _, n := range nodes {
-		lines = append(lines, yamlListItem(clashProxy(n), indent)...)
+		// mihomo takes snell up to v5, and the snell inbound here is v6, which mihomo rejects. Keep those nodes out of the mihomo subscription.
+		if n.Protocol == "snell" {
+			continue
+		}
+		proxies = append(proxies, mihomoProxy(n))
 	}
 	for _, extra := range extras {
 		if len(extra.Clash) > 0 {
-			lines = append(lines, yamlListItem(extra.Clash.Clone().Set("name", extra.Name), indent)...)
+			proxies = append(proxies, extra.Clash.Clone().Set("name", extra.Name))
 		}
 	}
-	return lines
+	return proxies
 }
 
-// ClashSubscription has the shape of a mihomo `proxy-providers` payload.
-func ClashSubscription(nodes []ClientNode, extras []ExtraNode) string {
-	return strings.Join(append([]string{"proxies:"}, clashItems(nodes, extras, 2)...), "\n") + "\n"
+// MihomoSubscription is a mihomo `proxy-providers` payload, converted by sub-store-convert.
+func MihomoSubscription(nodes []ClientNode, extras []ExtraNode) (string, error) {
+	out, err := convert.Mihomo(mihomoProxies(nodes, extras))
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimRight(out, "\n") + "\n", nil
 }
 
-// surgeQuote wraps a value Surge reads as text (passwords, PSKs) in quotes, so a comma or equals sign in it cannot split
-// the line; sub-store does the same.
-func surgeQuote(value string) string {
-	return `"` + value + `"`
-}
-
-func surgeLine(n ClientNode) string {
+// surgeProxy is the mihomo proxy of a node with the Surge-only fields it needs: the QUIC block and IPv4 pinning on
+// the TCP-over-TLS protocols, and the snell mode and connection reuse.
+func surgeProxy(n ClientNode) jsonobj.Obj {
+	o := mihomoProxy(n)
 	switch n.Protocol {
-	case "shadowsocks":
-		return fmt.Sprintf("%s = ss, %s, %d, encrypt-method=%s, password=%s, udp-relay=true", n.Name, n.Host, n.Port, n.Method, surgeQuote(n.Password))
-	case "tuic":
-		// The v5 keyword: the sing-box server speaks TUIC v5, which takes a UUID and password (v4 takes a token).
-		parts := []string{"tuic-v5", n.Host, strconv.Itoa(n.Port), "uuid=" + n.UUID, "password=" + surgeQuote(n.Password), "alpn=h3"}
-		if n.SNI != n.Host {
-			parts = append(parts, "sni="+n.SNI)
-		}
-		parts = append(parts, fmt.Sprintf("skip-cert-verify=%t", n.SkipVerify))
-		return n.Name + " = " + strings.Join(parts, ", ")
-	case "vmess", "vless":
-		// Both take the UUID as `username` (Surge's VLESS manual, and surge-cli --check, agree on this shape).
-		parts := []string{n.Protocol, n.Host, strconv.Itoa(n.Port), "username=" + n.UUID, "tls=true"}
-		if n.Protocol == "vmess" {
-			parts = append(parts, "vmess-aead=true") // alterId 0 on the server, so AEAD
-		}
-		if n.SNI != n.Host {
-			parts = append(parts, "sni="+n.SNI)
-		}
-		parts = append(parts, fmt.Sprintf("skip-cert-verify=%t", n.SkipVerify), "udp-relay=true")
-		return n.Name + " = " + strings.Join(parts, ", ")
+	case "trojan", "anytls", "hysteria2":
+		o = o.Set("block-quic", "on")
+	case "snell":
+		o = o.Set("mode", "default").Set("reuse", true)
 	}
-	if n.Protocol == "snell" {
-		tfo := ""
-		if n.TFO {
-			tfo = ", tfo=true"
-		}
-		return fmt.Sprintf("%s = snell, %s, %d, psk=%s, version=6, mode=default, reuse=true%s", n.Name, n.Host, n.Port, surgeQuote(n.Password), tfo)
+	if n.Protocol == "trojan" || n.Protocol == "anytls" {
+		o = o.Set("ip-version", "v4-only")
 	}
-	parts := []string{n.Protocol, n.Host, strconv.Itoa(n.Port)}
-	if n.Protocol != "hysteria2" && n.Username != "" {
-		parts = append(parts, "username="+n.Username)
-	}
-	parts = append(parts, "password="+surgeQuote(n.Password))
+	return o
+}
+
+// surgeVLESS is the Surge line of a VLESS node, written by hand: Sub-Store's Surge producer has no VLESS. The UUID goes
+// in `username`, as in Surge's VLESS manual.
+func surgeVLESS(n ClientNode) string {
+	parts := []string{"vless", n.Host, strconv.Itoa(n.Port), "username=" + n.UUID, "tls=true"}
 	if n.SNI != n.Host {
 		parts = append(parts, "sni="+n.SNI)
 	}
-	parts = append(parts, "block-quic=on")
-	if n.Protocol == "trojan" {
-		parts = append(parts, "udp-relay=true")
-	}
-	if n.Protocol != "hysteria2" {
-		parts = append(parts, "ip-version=v4-only")
-	}
-	parts = append(parts, fmt.Sprintf("skip-cert-verify=%t", n.SkipVerify))
-	if n.TFO && n.Protocol != "hysteria2" {
-		parts = append(parts, "tfo=true")
-	}
+	parts = append(parts, fmt.Sprintf("skip-cert-verify=%t", n.SkipVerify), "udp-relay=true")
 	return n.Name + " = " + strings.Join(parts, ", ")
 }
 
-// surgeLines are the `name = type, ...` lines of every proxy of a subscription.
-func surgeLines(nodes []ClientNode, extras []ExtraNode) []string {
-	var lines []string
+// SurgeSubscription is the `[Proxy]` section of a Surge profile: the nodes in order, then the raw extra lines. Nodes
+// are converted one at a time so that VLESS lines keep their place.
+func SurgeSubscription(nodes []ClientNode, extras []ExtraNode) (string, error) {
+	lines := []string{"[Proxy]"}
 	for _, n := range nodes {
-		lines = append(lines, surgeLine(n))
+		if n.Protocol == "vless" {
+			lines = append(lines, surgeVLESS(n))
+			continue
+		}
+		out, err := convert.Surge([]jsonobj.Obj{surgeProxy(n)})
+		if err != nil {
+			return "", err
+		}
+		converted := nonEmptyLines(out)
+		if n.Protocol == "trojan" || n.Protocol == "vmess" {
+			// Sub-Store's Surge producer leaves udp-relay off these lines, and Surge then sends UDP without the proxy.
+			for i := range converted {
+				converted[i] += ",udp-relay=true"
+			}
+		}
+		lines = append(lines, converted...)
 	}
 	for _, extra := range extras {
 		if extra.Surge != "" {
 			lines = append(lines, extra.Surge)
 		}
 	}
-	return lines
+	return strings.Join(lines, "\n") + "\n", nil
 }
 
-func SurgeSubscription(nodes []ClientNode, extras []ExtraNode) string {
-	return strings.Join(append([]string{"[Proxy]"}, surgeLines(nodes, extras)...), "\n") + "\n"
-}
-
-// ---- a minimal YAML writer for proxy maps. JSON strings are valid YAML double-quoted scalars.
-
-func yamlScalar(v any) string {
-	switch v := v.(type) {
-	case string:
-		return jsonobj.Quote(v)
-	case jsonobj.Obj, []any:
-		b, _ := jsonobj.Compact(v)
-		return string(b)
-	case nil:
-		return "null"
-	case float64:
-		return jsonobj.Number(v)
-	}
-	return fmt.Sprint(v)
-}
-
-// yamlMap writes block-mapping lines at the given indent; arrays and nested maps use block style one level down.
-func yamlMap(m jsonobj.Obj, indent int) []string {
-	pad := strings.Repeat(" ", indent)
+func nonEmptyLines(s string) []string {
 	var lines []string
-	for _, kv := range m {
-		switch v := kv.V.(type) {
-		case []any:
-			lines = append(lines, pad+kv.K+":")
-			for _, item := range v {
-				lines = append(lines, pad+"  - "+yamlScalar(item))
-			}
-		case jsonobj.Obj:
-			lines = append(lines, pad+kv.K+":")
-			lines = append(lines, yamlMap(v, indent+2)...)
-		default:
-			lines = append(lines, pad+kv.K+": "+yamlScalar(v))
+	for _, line := range strings.Split(s, "\n") {
+		if line != "" {
+			lines = append(lines, line)
 		}
 	}
 	return lines
-}
-
-// yamlListItem is a list item whose first key sits on the dash line.
-func yamlListItem(m jsonobj.Obj, indent int) []string {
-	lines := yamlMap(m, indent+2)
-	if len(lines) == 0 {
-		return nil
-	}
-	return append([]string{strings.Repeat(" ", indent) + "- " + strings.TrimLeft(lines[0], " ")}, lines[1:]...)
 }

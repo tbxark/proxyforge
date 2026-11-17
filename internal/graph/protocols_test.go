@@ -76,7 +76,7 @@ func TestSurgeWritesTUICAsV5(t *testing.T) {
 	if r.HasErrors() {
 		t.Fatalf("errors: %v", errorsOf(r))
 	}
-	want := "US-TUIC-9500 = tuic-v5, us.example.com, 9500, uuid=" + testUUID + ", password=\"tuic-password\", alpn=h3, skip-cert-verify=true"
+	want := "US-TUIC-9500=tuic-v5,us.example.com,9500,uuid=" + testUUID + ",password=\"tuic-password\""
 	if text := file(t, r, "client/surge/selfhost.conf"); !strings.Contains(text, want) {
 		t.Errorf("surge config lacks\n%s\nin\n%s", want, text)
 	}
@@ -123,12 +123,12 @@ func TestNewProtocolsGoIntoEveryFormatTheyCanBeIn(t *testing.T) {
 		}
 	}
 	clash := file(t, r, "client/clash/selfhost.yaml")
-	for _, want := range []string{`type: "ss"`, `cipher: "2022-blake3-aes-128-gcm"`, `type: "vmess"`, `type: "vless"`, `type: "tuic"`, `version: 5`, "alpn:"} {
+	for _, want := range []string{`"type":"ss"`, `"cipher":"2022-blake3-aes-128-gcm"`, `"type":"vmess"`, `"type":"vless"`, `"type":"tuic"`, `"version":5`, `"alpn":["h3"]`} {
 		if !strings.Contains(clash, want) {
 			t.Errorf("clash subscription lacks %q", want)
 		}
 	}
-	if strings.Contains(clash, `type: "shadowsocks"`) {
+	if strings.Contains(clash, `"type":"shadowsocks"`) {
 		t.Error("Clash names shadowsocks ss")
 	}
 }
@@ -150,9 +150,9 @@ func TestSurgeWritesShadowsocksVMessAndVLESS(t *testing.T) {
 	}
 	text := file(t, r, "client/surge/selfhost.conf")
 	for _, want := range []string{
-		"US-Shadowsocks-8200 = ss, us.example.com, 8200, encrypt-method=aes-256-gcm, password=\"legacy-password\", udp-relay=true",
-		"US-VMess-8100 = vmess, us.example.com, 8100, username=" + testUUID + ", tls=true, vmess-aead=true, skip-cert-verify=true, udp-relay=true",
-		"US-VLESS-8300 = vless, us.example.com, 8300, username=" + testUUID + ", tls=true, skip-cert-verify=true, udp-relay=true",
+		"US-Shadowsocks-8200=ss,us.example.com,8200,encrypt-method=aes-256-gcm,password=\"legacy-password\",udp-relay=true",
+		"US-VMess-8100=vmess,us.example.com,8100,username=" + testUUID + ",vmess-aead=true,tls=true,sni=\"us.example.com\",skip-cert-verify=false,udp-relay=true",
+		"US-VLESS-8300 = vless, us.example.com, 8300, username=" + testUUID + ", tls=true, skip-cert-verify=false, udp-relay=true",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("surge config lacks\n%s\nin\n%s", want, text)

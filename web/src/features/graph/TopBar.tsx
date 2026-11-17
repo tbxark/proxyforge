@@ -1,5 +1,5 @@
 import { useReactFlow } from '@xyflow/react';
-import { AlertTriangle, CheckCircle2, Redo2, Undo2, ChevronDown, Download, FileJson, FlaskConical, Grid3x3, Loader2, Plus, Rocket, SlidersHorizontal, Trash2, Upload } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Ellipsis, Redo2, Undo2, ChevronDown, Download, FileJson, FlaskConical, Grid3x3, Loader2, Plus, Rocket, SlidersHorizontal, Trash2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppHeader } from '@/shared/layout/AppHeader.tsx';
 import type { InspectorTabDef } from '@/shared/layout/AppHeader.tsx';
@@ -34,6 +34,7 @@ const SHORTCUTS: Array<[keys: string, action: string]> = [
   ['⌘Z / ⇧⌘Z', 'Undo / redo'],
   ['⌘S', 'Save now'],
   ['Space / middle drag', 'Pan'],
+  ['⇧F10', 'Menu for selected node'],
   ['Esc', 'Clear selection'],
 ];
 
@@ -93,9 +94,10 @@ export function TopBar({ deployRunning, backend, sync, onReplace, onClear }: Pro
   ];
 
   const status = backend.kind === 'file' ? (
-    <Badge variant={sync === 'saved' ? 'success' : sync === 'saving' ? 'secondary' : 'destructive'} title={backend.path}>
+    <Badge variant={sync === 'saved' ? 'success' : sync === 'saving' ? 'secondary' : 'destructive'} title={`${backend.path} · ${SYNC_LABEL[sync]}`}>
       {sync === 'saving' ? <Loader2 className="size-3 animate-spin" /> : sync === 'saved' ? <CheckCircle2 className="size-3" /> : <AlertTriangle className="size-3" />}
-      {backend.path.split('/').slice(-2).join('/')} · {SYNC_LABEL[sync]}
+      <span className="hidden max-w-[18rem] truncate xl:inline-block xl:align-middle">{backend.path.split('/').slice(-2).join('/')} · </span>
+      {SYNC_LABEL[sync]}
     </Badge>
   ) : null;
 
@@ -144,12 +146,12 @@ export function TopBar({ deployRunning, backend, sync, onReplace, onClear }: Pro
     </>
   );
 
-  const more = (
+  const menu = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="icon-sm" title="More"><ChevronDown /></Button>
+        <Button variant="ghost" size="icon-sm" title="More actions" aria-label="More actions"><Ellipsis /></Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-64">
+      <DropdownMenuContent align="start" className="w-64">
         <DropdownMenuItem onSelect={() => void importGraph()}><Upload />Import JSON</DropdownMenuItem>
         <DropdownMenuItem onSelect={exportGraph}><Download />Export JSON</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void fetchSample().then(onReplace, error => toast.error(`Failed to load sample: ${error instanceof Error ? error.message : String(error)}`))}><FlaskConical />Load sample</DropdownMenuItem>
@@ -181,7 +183,7 @@ export function TopBar({ deployRunning, backend, sync, onReplace, onClear }: Pro
       tabs={tabs}
       active={tab}
       onSelect={id => toggleTab(id as InspectorTab)}
-      more={more}
+      menu={menu}
     />
   );
 }

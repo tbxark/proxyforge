@@ -1,17 +1,22 @@
 import { ChevronRight } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
 import { Label } from '@/shared/ui/label';
 import { Input, Textarea } from '@/shared/ui/input';
+import { FieldContext } from '@/shared/ui/field-context';
 import { cn } from '@/shared/lib/utils';
 
 export function Field({ label, hint, children, className }: { label: string; hint?: ReactNode; children: ReactNode; className?: string }) {
+  const id = useId();
+  const labelId = `${id}-label`;
   return (
-    <div className={cn('flex flex-col gap-1.5', className)}>
-      <Label>{label}</Label>
-      {children}
-      {hint && <p className="text-[11px] leading-snug text-muted-foreground">{hint}</p>}
-    </div>
+    <FieldContext.Provider value={{ id, labelId }}>
+      <div className={cn('flex flex-col gap-1.5', className)}>
+        <Label id={labelId} htmlFor={id}>{label}</Label>
+        {children}
+        {hint && <p className="text-[11px] leading-snug text-muted-foreground">{hint}</p>}
+      </div>
+    </FieldContext.Provider>
   );
 }
 

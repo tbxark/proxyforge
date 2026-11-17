@@ -269,6 +269,27 @@ function useOccupiedPorts(serverId: string): string[] {
   return [...used].sort((x, y) => parseInt(x) - parseInt(y) || x.localeCompare(y));
 }
 
+/** A controlled number that still lets you type a leading minus. An empty or half-typed value stays on screen until it is a whole number. */
+function WeightInput({ value, onChange }: { value: number; onChange: (weight: number) => void }) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => { setDraft(String(value)); }, [value]);
+  return (
+    <Input
+      type="text"
+      inputMode="numeric"
+      className="font-mono"
+      value={draft}
+      placeholder="0"
+      onChange={(e) => {
+        const text = e.target.value;
+        if (text !== '' && text !== '-' && !/^-?\d+$/.test(text)) return;
+        setDraft(text);
+        if (/^-?\d+$/.test(text)) onChange(Number.parseInt(text, 10));
+      }}
+    />
+  );
+}
+
 export function ServerNode({ id, data, selected }: NodeProps) {
   const d = data as unknown as ServerData;
   const update = useUpdate<ServerData>(id);
@@ -313,7 +334,7 @@ export function ServerNode({ id, data, selected }: NodeProps) {
         </Field>
       </div>
       <Field label="Weight" hint="Heavier servers come first in client lists; equal weights sort by name">
-        <Input type="number" className="font-mono" value={d.weight} placeholder="0" onChange={e => update({ weight: Number.parseInt(e.target.value, 10) || 0 })} />
+        <WeightInput value={d.weight} onChange={weight => update({ weight })} />
       </Field>
       <Field label="Domain">
         <Input
@@ -791,7 +812,7 @@ export const NODE_META = {
   relay: { label: 'Exit group', icon: Waypoints, hint: 'Uses nodes from other servers as egress' },
   deployHub: { label: 'Deploy set', icon: Combine, hint: 'Several proxies deploy together to some servers' },
   exitHub: { label: 'Exit set', icon: Combine, hint: 'Several proxies share one egress' },
-  split: { label: 'Split', icon: Split, hint: 'Splits nodes by egress, each with its own subscription output' },
+  split: { label: 'Split', icon: Split, hint: 'Splits nodes by exit, protocol, transport, port, or name' },
   frame: { label: 'Group', icon: Split, hint: 'Box for tidying the canvas' },
   subscription: { label: 'Client subscription', icon: Rss, hint: 'Server → subscription file' },
 } as const;

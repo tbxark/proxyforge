@@ -3,10 +3,11 @@ package graph
 import (
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/hex"
 	"fmt"
 	"regexp"
 	"slices"
+
+	"uuid"
 )
 
 // shadowsocksKeyLength is the key size, in bytes, of each cipher. The 2022 ciphers take a base64 key of exactly that
@@ -42,14 +43,7 @@ func takesPassword(protocol string) bool {
 // Only randomness is read; nothing is stored.
 func NewSecret(kind string) (string, error) {
 	if kind == "uuid" {
-		b := make([]byte, 16)
-		if _, err := rand.Read(b); err != nil {
-			return "", err
-		}
-		b[6] = b[6]&0x0f | 0x40 // version 4
-		b[8] = b[8]&0x3f | 0x80 // RFC 4122 variant
-		h := hex.EncodeToString(b)
-		return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32], nil
+		return uuid.NewV4().String(), nil
 	}
 	size, ok := shadowsocksKeyLength[kind]
 	if !ok {

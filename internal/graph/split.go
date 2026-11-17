@@ -79,11 +79,11 @@ func (s Splitter) keys(proxy *DeployedProxy, endpoint *Endpoint, name string) []
 
 // splitKey reads the key of a split's output handle, or false when the handle is not one of its outputs.
 func splitKey(node *Node, handle string) (string, bool) {
-	prefix := node.Split().splitter().Mode + ":"
-	if !strings.HasPrefix(handle, prefix) {
+	rest, ok := strings.CutPrefix(handle, node.Split().splitter().Mode+":")
+	if !ok {
 		return "", false
 	}
-	return strings.TrimPrefix(handle, prefix), true
+	return rest, true
 }
 
 // Pick is one output of a split node that a subscription takes.

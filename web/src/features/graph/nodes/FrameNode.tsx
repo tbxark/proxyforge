@@ -27,7 +27,7 @@ export function FrameNode({ id, data, selected }: NodeProps) {
           <ChevronDown className={cn('size-4 transition-transform', d.collapsed && '-rotate-90')} />
         </button>
         <input
-          className="nodrag min-w-0 flex-1 rounded-md bg-transparent px-1.5 py-1 text-sm font-semibold text-foreground outline-none placeholder:text-muted-foreground/70 focus:bg-muted/50"
+          className="nodrag min-w-0 flex-1 rounded-md bg-transparent px-1.5 py-1 text-base font-semibold text-foreground outline-none placeholder:text-muted-foreground/70 focus:bg-muted/50 sm:text-sm"
           value={d.title}
           placeholder="Group name"
           spellCheck={false}

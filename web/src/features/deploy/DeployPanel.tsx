@@ -8,6 +8,7 @@ import { summarizeJob } from '@/features/deploy/job-view.ts';
 import type { ServerView, Status, StepView } from '@/features/deploy/job-view.ts';
 import type { ProbeSummary } from '@/features/deploy/types.ts';
 import { cn } from '@/shared/lib/utils';
+import { motionMs } from '@/shared/lib/motion';
 import { useGraphStore } from '@/features/graph/store/graph.ts';
 import { useJobStore } from '@/features/deploy/store.ts';
 import { useResultStore } from '@/features/graph/store/result.ts';
@@ -56,7 +57,7 @@ function Step({ step }: { step: StepView }) {
   const isDiff = step.step === 'diff';
   const open = step.status === 'failed' || (isDiff && lines.length > 1);
   return (
-    <li className="flex flex-col gap-1 py-1">
+    <li className="flex flex-col gap-1 py-1 animate-in fade-in-0 duration-150 ease-out">
       <div className="flex items-start gap-2 text-xs">
         <StatusIcon status={step.status} className="mt-0.5" />
         <span className={cn('shrink-0', step.status === 'pending' && 'text-muted-foreground')}>
@@ -79,7 +80,7 @@ function Step({ step }: { step: StepView }) {
 
 function ServerCard({ server }: { server: ServerView }) {
   return (
-    <div className={cn('rounded-xl border bg-card', server.status === 'failed' && 'border-red-500/40', server.status === 'ok' && 'border-emerald-500/30')}>
+    <div className={cn('rounded-xl border bg-card animate-in fade-in-0 duration-200 ease-out', server.status === 'failed' && 'border-red-500/40', server.status === 'ok' && 'border-emerald-500/30')}>
       <div className="flex items-center gap-2 border-b px-3 py-2">
         <StatusIcon status={server.status} className="size-4" />
         <span className="text-sm font-semibold">{server.server}</span>
@@ -156,13 +157,13 @@ export function DeployPanel({ canDeploy, reason }: { canDeploy: boolean; reason:
   const toggle = (name: string) => setChecked(current => (current.includes(name) ? current.filter(n => n !== name) : [...current, name]));
   const focus = (name: string) => {
     const node = useGraphStore.getState().nodes.find(n => n.type === 'server' && (n.data as { name?: string }).name === name);
-    if (node) void fitView({ nodes: [{ id: node.id }], duration: 400, maxZoom: 1, padding: 0.6 });
+    if (node) void fitView({ nodes: [{ id: node.id }], duration: motionMs(400), maxZoom: 1, padding: 0.6 });
   };
   const statusOf = (name: string): Status | undefined => (view.servers.length > 0 ? view.servers.find(s => s.server === name)?.status : undefined);
   const hasJob = view.servers.length > 0 || error !== '';
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-4 pb-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-4 py-4">
       {blocked && (
         <p className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
           {blocked}
@@ -227,7 +228,7 @@ export function DeployPanel({ canDeploy, reason }: { canDeploy: boolean; reason:
       </div>
 
       {pending && (
-        <div className="flex flex-col gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3">
+        <div className="flex flex-col gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 animate-in fade-in-0 zoom-in-95 duration-150 ease-out">
           <p className="flex items-start gap-2 text-xs leading-relaxed text-amber-100">
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-300" />
             {pending.kind === 'deploy'
@@ -269,7 +270,7 @@ export function DeployPanel({ canDeploy, reason }: { canDeploy: boolean; reason:
           {view.servers.map(server => <ServerCard key={server.server} server={server} />)}
 
           {view.probe && (
-            <div className={cn('rounded-xl border bg-card', view.probe.status === 'failed' && 'border-red-500/40')}>
+            <div className={cn('rounded-xl border bg-card animate-in fade-in-0 zoom-in-95 duration-200 ease-out', view.probe.status === 'failed' && 'border-red-500/40')}>
               <div className="flex items-center gap-2 border-b px-3 py-2">
                 <StatusIcon status={view.probe.status} className="size-4" />
                 <span className="shrink-0 text-sm font-semibold">Connection test</span>

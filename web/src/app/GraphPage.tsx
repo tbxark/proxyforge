@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { Toaster, toast } from 'sonner';
-import { Workflow } from 'lucide-react';
+import { toast } from 'sonner';
+import { Loader2, Workflow } from 'lucide-react';
 import { DeployPanel } from '@/features/deploy/DeployPanel.tsx';
 import { useJobStore } from '@/features/deploy/store.ts';
 import { fetchSample } from '@/features/graph/api.ts';
@@ -61,6 +61,7 @@ function useSelectionShortcuts(save: () => void) {
         if (event.shiftKey) useGraphStore.getState().ungroup();
         else useGraphStore.getState().group();
       } else if (event.key === 'Escape') {
+        if (document.querySelector('[role="menu"]')) return; // the open menu closes itself; do not also drop the selection
         useGraphStore.getState().clearSelection();
       }
     };
@@ -85,7 +86,7 @@ export function GraphPage() {
   useCompileOnChange();
 
   if (sync.backend.kind === 'loading') {
-    return <div className="flex h-full items-center justify-center text-sm text-muted-foreground">Loading…</div>;
+    return <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Loading graph…</div>;
   }
   if (sync.backend.kind === 'offline') {
     return (
@@ -113,24 +114,24 @@ export function GraphPage() {
           </div>
 
           {sync.backend.kind === 'file' && sync.sync === 'conflict' && (
-            <div className="absolute inset-x-0 top-0 z-20 flex flex-wrap items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs backdrop-blur">
+            <div className="absolute inset-x-0 top-0 z-20 flex flex-wrap items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs backdrop-blur animate-in fade-in-0 slide-in-from-top-1 duration-150 ease-out">
               The graph file changed on disk, and the canvas has unsaved edits.
               <Button size="xs" variant="outline" onClick={() => void sync.reloadFromDisk().then(() => toast.success('Loaded disk version'))}>Load disk version (discard canvas edits)</Button>
               <Button size="xs" variant="outline" onClick={() => void sync.overwrite()}>Overwrite with canvas version</Button>
             </div>
           )}
           {sync.backend.kind === 'file' && sync.sync === 'invalid' && (
-            <div className="absolute inset-x-0 top-0 z-20 flex flex-wrap items-center gap-2 border-b border-red-500/30 bg-red-500/10 px-4 py-2 text-xs backdrop-blur">
+            <div className="absolute inset-x-0 top-0 z-20 flex flex-wrap items-center gap-2 border-b border-red-500/30 bg-red-500/10 px-4 py-2 text-xs backdrop-blur animate-in fade-in-0 slide-in-from-top-1 duration-150 ease-out">
               The graph file on disk cannot be parsed. Saving is paused to avoid overwriting it: {sync.detail}
               <Button size="xs" variant="outline" onClick={() => void sync.reloadFromDisk()}>Reload</Button>
               <Button size="xs" variant="outline" onClick={() => void sync.overwrite()}>Overwrite with canvas data</Button>
             </div>
           )}
-          {sync.sync === 'error' && <div className="absolute inset-x-0 top-0 z-20 border-b border-red-500/30 bg-red-500/10 px-4 py-2 text-xs">Save failed: {sync.detail}</div>}
+          {sync.sync === 'error' && <div className="absolute inset-x-0 top-0 z-20 border-b border-red-500/30 bg-red-500/10 px-4 py-2 text-xs animate-in fade-in-0 slide-in-from-top-1 duration-150 ease-out">Save failed: {sync.detail}</div>}
 
           {empty && (
             <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-              <div className="pointer-events-auto flex max-w-sm flex-col items-center gap-3 rounded-2xl border bg-card/90 p-8 text-center shadow-2xl backdrop-blur">
+              <div className="pointer-events-auto flex max-w-sm flex-col items-center gap-3 rounded-2xl border bg-card/90 p-8 text-center shadow-2xl backdrop-blur animate-in fade-in-0 zoom-in-95 duration-200 ease-out">
                 <div className="flex size-10 items-center justify-center rounded-xl bg-primary/15 text-primary"><Workflow className="size-5" /></div>
                 <h2 className="text-sm font-semibold">Get started</h2>
                 <p className="text-xs leading-relaxed text-muted-foreground">
@@ -154,7 +155,6 @@ export function GraphPage() {
           </Inspector>
         )}
       </div>
-      <Toaster theme="dark" position="bottom-center" />
     </div>
   );
 }

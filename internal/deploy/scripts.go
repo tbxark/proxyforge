@@ -47,9 +47,11 @@ func SwapScript(t DeployTarget) string {
 	current := Shq(t.RemotePath)
 	return lines(
 		"set -eu",
-		fmt.Sprintf("if [ -f %s ]; then cp -p %s %s; fi", current, current, Shq(BackupPath(t.RemotePath))),
+		fmt.Sprintf("backup=%s", Shq(BackupPath(t.RemotePath))),
+		fmt.Sprintf("if [ -f %s ]; then cp -p %s \"$backup\"; fi", current, current),
 		fmt.Sprintf("mv -f %s %s", Shq(NewPath(t.RemotePath)), current),
-		fmt.Sprintf("docker restart %s >/dev/null", Shq(t.Container)),
+		// A failed restart has already replaced the live file. Put the backup back before the script exits.
+		fmt.Sprintf("docker restart %s >/dev/null || { cp -p \"$backup\" %s; docker restart %s >/dev/null || true; exit 1; }", Shq(t.Container), current, Shq(t.Container)),
 	)
 }
 

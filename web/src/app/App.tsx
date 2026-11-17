@@ -1,4 +1,5 @@
 import { ReactFlowProvider } from '@xyflow/react';
+import { Toaster } from 'sonner';
 import { HashRouter, Route, Routes, useLocation } from 'react-router';
 import { ConfigsPage } from '@/features/configs/ConfigsPage.tsx';
 import { useConfigsSync } from '@/features/configs/store.ts';
@@ -31,6 +32,7 @@ export function App() {
   return (
     <HashRouter>
       <Pages />
+      <Toaster theme="dark" position="bottom-center" />
     </HashRouter>
   );
 }

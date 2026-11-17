@@ -1,0 +1,2 @@
+# Built web UI, embedded into the Go binary. Tracked so `go install` needs no Node.js.
+internal/webui/dist/** linguist-generated=true -diff

@@ -49,7 +49,7 @@
         "domain": "hk.example.com",
         "ssh": "hk",
         "hostRule": "{port}",
-        "skipVerify": true,
+        "skipVerify": false,
         "singboxContainer": "",
         "singboxPath": "",
         "certPath": "",

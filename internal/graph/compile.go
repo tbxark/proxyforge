@@ -121,12 +121,17 @@ func publishable(p *DeployedProxy) bool { return p.Data.Publish && !IsLocal(p.Da
 // clientFormat is one client config format: its id in the graph, the folder its files go in, the extension and the renderer.
 type clientFormat struct {
 	id, folder, ext string
-	render          func([]ClientNode, []ExtraNode) string
+	render          func([]ClientNode, []ExtraNode) (string, error)
+}
+
+// infallible adapts a renderer that cannot fail.
+func infallible(render func([]ClientNode, []ExtraNode) string) func([]ClientNode, []ExtraNode) (string, error) {
+	return func(nodes []ClientNode, extras []ExtraNode) (string, error) { return render(nodes, extras), nil }
 }
 
 var clientFormats = []clientFormat{
-	{"singbox", "sing-box", "json", SingboxSubscription},
-	{"clash", "clash", "yaml", ClashSubscription},
+	{"singbox", "sing-box", "json", infallible(SingboxSubscription)},
+	{"clash", "clash", "yaml", MihomoSubscription},
 	{"surge", "surge", "conf", SurgeSubscription},
 }
 
@@ -240,6 +245,7 @@ func Compile(g *Graph) *CompileResult {
 	subscriptions := []SubscriptionOutput{}
 	var clientFiles []GeneratedFile
 	names := map[string]string{}
+	seenNodes := map[string]bool{}
 	track := func(name, owner, nodeID string) {
 		if existing, ok := names[name]; ok && existing != owner {
 			fail(nodeID, "Node name %q is used twice (%s and %s); client configs need unique names", name, existing, owner)
@@ -291,7 +297,14 @@ func Compile(g *Graph) *CompileResult {
 			track(extra.Name, "extra:"+sub.ID, sub.ID)
 		}
 		sortClientNodes(groupNodes)
-		nodes = append(nodes, groupNodes...)
+		// The same node in two subscriptions is one outbound. A second copy makes the probe's sing-box config reject a duplicate tag.
+		for _, node := range groupNodes {
+			if seenNodes[node.Name] {
+				continue
+			}
+			seenNodes[node.Name] = true
+			nodes = append(nodes, node)
+		}
 		subscriptions = append(subscriptions, SubscriptionOutput{Group: data.Group, Nodes: groupNodes, Extra: data.Extra})
 		for _, format := range clientFormats {
 			if !slices.Contains(data.Formats, format.id) {
@@ -301,7 +314,12 @@ func Compile(g *Graph) *CompileResult {
 				fail(sub.ID, "%s", problem)
 			}
 			source := fmt.Sprintf("client/%s/%s.%s", format.folder, data.Group, format.ext)
-			clientFiles = append(clientFiles, GeneratedFile{Path: source, Content: format.render(groupNodes, data.Extra)})
+			content, err := format.render(groupNodes, data.Extra)
+			if err != nil {
+				fail(sub.ID, "%s", err)
+				continue
+			}
+			clientFiles = append(clientFiles, GeneratedFile{Path: source, Content: content})
 			if data.Dir != "" {
 				writes = append(writes, FileWrite{NodeID: sub.ID, Dir: data.Dir, Name: data.Group + "." + format.ext, Source: source})
 			}
@@ -354,7 +372,12 @@ func Compile(g *Graph) *CompileResult {
 				fail(node.ID, "%s", problem)
 			}
 			source := fmt.Sprintf("proxy/%s/%s.%s", format.folder, name, format.ext)
-			proxyFiles = append(proxyFiles, GeneratedFile{Path: source, Content: format.render(proxyNodes, nil)})
+			content, err := format.render(proxyNodes, nil)
+			if err != nil {
+				fail(node.ID, "%s", err)
+				continue
+			}
+			proxyFiles = append(proxyFiles, GeneratedFile{Path: source, Content: content})
 			if data.Dir != "" {
 				writes = append(writes, FileWrite{NodeID: node.ID, Dir: data.Dir, Name: name + "." + format.ext, Source: source})
 			}

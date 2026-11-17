@@ -7,7 +7,7 @@ Describe your proxies as a graph: proxy nodes, servers, and subscriptions connec
 - **All data lives in `~/.config/proxygen/`** (directory mode 700; override with `PROXYGEN_HOME`). `graph.json` is the single source of truth (mode 600). `out/` is the default output directory for `generate`.
 - **Two ways to edit the same file.** Edit the JSON directly for small changes, or use the web canvas for larger ones. The web UI watches the file for external changes.
 - **CLI and web share one code path** (`internal/ops`), so deploying from the web does exactly what `proxygen deploy` does.
-- **Scope:** trojan, hysteria2, anytls, and snell (all provided by sing-box >= 1.14), WARP egress, exit groups that reuse nodes from other servers, and three client formats (sing-box, Clash, Surge). Every protocol listens directly on its own port. Supply certificates at `/etc/sing-box/cert.pem` and `key.pem`, or configure their paths on each server.
+- **Scope:** trojan, hysteria2, anytls, snell, vless, vmess, shadowsocks, and tuic (sing-box >= 1.14), plus local SOCKS and mixed inbounds. WARP egress, exit groups that reuse nodes from other servers, and three client formats (sing-box, Clash, Surge). Every protocol listens directly on its own port. Supply certificates at `/etc/sing-box/cert.pem` and `key.pem`, or configure their paths on each server.
 
 ## Quick start
 
@@ -127,14 +127,14 @@ Types are defined by `CATEGORY_OF` in `web/src/features/graph/model/graph.ts`; c
 
 | Node | Purpose | Ports (left in / right out) |
 |---|---|---|
-| **Proxy node** | Protocol, username, password (PSK for snell), **port spec** (`443`, `989, 1989`, `9000-9005`). Advanced: export its client nodes locally (format, file name, output directory) | Out: blue deploy, amber egress |
+| **Proxy node** | Protocol, username, password (PSK for snell, key for shadowsocks), UUID for vless, vmess, and tuic, **port spec** (`443`, `989, 1989`, `9000-9005`). Advanced: export its client nodes locally (format, file name, output directory) | Out: blue deploy, amber egress |
 | **Deploy set** | Combine the deploys of **many proxies** into one operation (see below) | In: blue proxy; Out: blue deploy to servers |
 | **Egress set** | Combine the egress of **many proxies** into one operation | In: amber proxy; Out: amber egress |
 | **Server** | Name, domain, IP, ssh alias. Enable toggle in the title bar. "Generate server config" toggle (on by default) and output directory | In: blue proxy node, rose used-by-exit-group; Out: purple client nodes |
 | **Direct exit** | Leave directly from the server, not through another proxy. Same as "no exit", just made explicit | In: amber proxies using it |
 | **WARP exit** | socks5 (default 127.0.0.1:2080) | In: amber proxies using it |
 | **Exit group** | Nodes from connected servers form a `urltest` (auto-pick fastest) or `selector` (manual) | In: amber proxies using it; Out: rose member servers |
-| **Group** | Split the connected server's nodes **by exit**, one output per exit, with a node count | In: purple client nodes; Out: purple, one per exit |
+| **Group** | Split the connected servers' nodes by exit, protocol, transport, port, or name. Each output shows a node count | In: purple client nodes; Out: purple, one per bucket |
 | **Client subscription** (output) | File name, format (sing-box, Clash, or Surge), optional protocol filter, optional extra raw nodes | In: purple all nodes of a server, or one exit of a group |
 | **Frame** | **Layout only** (see Canvas). No ports; does not affect wiring or output | None |
 
@@ -145,7 +145,7 @@ Types are defined by `CATEGORY_OF` in `web/src/features/graph/model/graph.ts`; c
 - **Node list order:** servers have a `weight` (default 0; higher comes first). The client list sorts by weight descending, then by server name for equal weights, then by node name within a server. The same protocol cannot reuse the same port on one server, so names are unique; a clash with a manually added raw node is an error.
 - **The server "Enable" toggle** is in the node's title bar. When off, all config is kept, but the server **is not generated, deployed, included in subscriptions, used as exit group members, or counted in port conflict checks**. Its incomplete fields are not validated. Turn it back on to restore it. Useful for taking a machine offline temporarily.
 - A server **generates** its own sing-box config by default (the node shows the ports to open on deploy). With "Generate server config" off, nothing is generated or deployed, but its nodes still appear in subscriptions. Problems show directly on the node (red border); "Output -> Issues" points to them.
-- **Each node shows whether it listens on TCP, UDP, or both** (trojan and anytls: TCP; hysteria2: UDP; snell: TCP and UDP). It lists the `port/protocol` it uses, and server nodes total all ports they use, including ports deployed through a deploy set. TCP and UDP on the same port number don't conflict; duplicates on the same transport are errors.
+- **Each node shows whether it listens on TCP, UDP, or both** (trojan, anytls, vless, and vmess: TCP; hysteria2 and tuic: UDP; snell, shadowsocks, socks, and mixed: TCP and UDP). It lists the `port/protocol` it uses, and server nodes total all ports they use, including ports deployed through a deploy set. TCP and UDP on the same port number don't conflict; duplicates on the same transport are errors.
 - **Local inbound (socks / mixed):** choose protocol `SOCKS5` for a SOCKS5 inbound listening only on `127.0.0.1` (`mixed` is SOCKS5 + HTTP), for programs on the server. For example, a `mixed-in` on 127.0.0.1:9870 that egresses through `common-out`: create a local inbound node, port `9870`, deploy it to that server, and connect egress to `common-out`. Username and password are optional (fill in both or neither). It **does not open the firewall, is not in subscriptions, and has no client node**. To listen on another address, set `{ "listen": "0.0.0.0" }` under Advanced -> inbound fields (then open the port yourself and set a password).
 - A proxy node only knows its own info (protocol, port, password). Domains and similar settings belong to the server and show on the server node.
 - Common settings appear directly on the node. Everything else (extra inbound fields, certificate paths, container, path, wildcard domain) is under "Advanced".
@@ -171,7 +171,7 @@ proxies x7  -amber egress-> egress set -amber-> exit group us-out    changing th
 
 Enter the **domain** on the server node (`cdn-us.example.com`). If there is no domain, clients connect to the IP directly.
 
-Wildcard domains are optional and folded under the node's "Advanced". Set the domain to `*.sg.example.com`, and each port gets its own hostname from a **domain rule**, default `{port}` (`{port}` and `{protocol}` are available): port 8400 -> clients connect to `8400.sg.example.com:8400`. Certificates are self-signed, so the domain only needs to resolve to the server. The generated connection addresses are also shown under "Advanced".
+Wildcard domains are optional and folded under the node's "Advanced". Set the domain to `*.sg.example.com`, and each port gets its own hostname from a **domain rule**, default `{port}` (`{port}` and `{protocol}` are available): port 8400 -> clients connect to `8400.sg.example.com:8400`. Clients check that certificate against the name they dial. A self-signed certificate has to be trusted by each client, or the server can set `skipVerify`. The generated connection addresses are also shown under "Advanced".
 
 ### Groups: split one server's nodes into several subscriptions
 
@@ -186,7 +186,7 @@ server A --> group --+- direct  --> subscription direct
 2. Each exit of the group has an output port (direct, WARP, and each exit group), with a count of its nodes.
 3. Connect the needed exits to different subscriptions. Exits you don't connect are not published on that path.
 
-Servers you don't need to split still connect directly to a subscription and get all their nodes. One node can appear in several subscriptions (for example, a full subscription plus category subscriptions) without duplication. A subscription can also take several exit outputs and uses their union. Deleting an exit node automatically removes the wires from its group output. Only "split by exit" is supported right now.
+Servers you don't need to split still connect directly to a subscription and get all their nodes. One node can appear in several subscriptions (for example, a full subscription plus category subscriptions) without duplication. A subscription can also take several outputs and uses their union. Deleting an exit node removes the wires from a split-by-exit output that named it. The group's mode chooses the buckets: exit (the default), protocol, transport, or rules on port or node name. Port and name rules take the first match; nodes that match none go to an "other" output.
 
 ### Exit groups: use other servers' nodes as exits
 
@@ -292,7 +292,7 @@ Server nodes, client subscription nodes, and proxy nodes each have an **output d
 
 `proxygen test` (or automatically after a deploy) creates an outbound for each node with the embedded sing-box library (no local sing-box install needed). Each node's connection routes only to that node (everything else is rejected, so nothing can "succeed" by connecting directly). It then requests `https://www.gstatic.com/generate_204` through each node. `--node` tests only some nodes, `--url` changes the test URL, and `--timeout` sets the timeout in seconds. If any node fails, the exit code is non-zero.
 
-Failed nodes report the cause directly (for example `quic: transport closed: connection refused`; for timeouts, whether it stalled at connecting to the node, the TLS handshake, or waiting for a response) and show sing-box's log for that node. `--verbose` (`-v`) shows timing for every node (connect / TLS handshake / first byte) and the logs. The embedded sing-box version is pinned in `go.mod` and registers only trojan, hysteria2, anytls, and snell, so it is independent of the version in the server's container.
+Failed nodes report the cause directly (for example `quic: transport closed: connection refused`; for timeouts, whether it stalled at connecting to the node, the TLS handshake, or waiting for a response) and show sing-box's log for that node. `--verbose` (`-v`) shows timing for every node (connect / TLS handshake / first byte) and the logs. The embedded sing-box version is pinned in `go.mod` and registers the protocols a subscription can publish (trojan, hysteria2, anytls, snell, vless, vmess, shadowsocks, tuic), so the probe does not depend on whichever sing-box the server container runs.
 
 ## Outputs
 
@@ -300,8 +300,8 @@ Failed nodes report the cause directly (for example `quic: transport closed: con
 |---|---|
 | `server/<name>/sing-box/config.json` | sing-box config deployed to the server (includes the snell inbound) |
 | `client/sing-box/<group>.json` | `{ "outbounds": [...] }`, matches the existing self_host / self_pro subscriptions |
-| `client/clash/<group>.yaml` | `proxies:` list, used as a mihomo proxy-provider |
-| `client/surge/<group>.conf` | `[Proxy]` section |
+| `client/clash/<group>.yaml` | `proxies:` list, used as a mihomo proxy-provider. Snell is left out: mihomo takes snell v1-v5 only |
+| `client/surge/<group>.conf` | `[Proxy]` section. Lines are converted by sub-store-convert; VLESS lines are written by hand |
 
 ## Encrypted distribution (bundle)
 
@@ -354,6 +354,7 @@ proxygen backup restore [--dry-run]   # new machine or after a disaster: open wi
 
 **Snell v6 is provided by sing-box itself** (the `snell` inbound in sing-box >= 1.14.0: `version: 6`, `psk`, `mode`). No separate `snell-server` container is needed. Configure snell nodes like any other: port range, and a PSK (12-255 bytes). The optional `mode` (`default`, `unshaped`, or `unsafe-raw`) goes under Advanced -> inbound fields.
 When migrating a server, **first stop and remove the old `snell-server` container** (it holds the same port), then run `proxygen deploy`. Otherwise sing-box fails to bind the port and the health check rolls the deploy back automatically.
+Snell nodes appear in sing-box and Surge subscriptions, not in Clash (mihomo rejects snell v6).
 Leftover `engine`, `snellContainer`, and `snellPath` fields in old graph files are no longer used and are ignored.
 
 ## Web and file sync
@@ -361,14 +362,14 @@ Leftover `engine`, `snellContainer`, and `snellPath` fields in old graph files a
 - `proxygen serve` (or `make dev`) starts the backend. It listens only on 127.0.0.1 and rejects unknown Hosts and cross-origin requests. The web UI reads and writes `~/.config/proxygen/graph.json` and runs deploy jobs through it.
 - External changes (editor, git, CLI) appear on the canvas automatically. If the canvas has unsaved changes, a conflict is shown and you choose which side to keep.
 - If the file becomes invalid JSON, the web UI pauses saving and warns you, and **does not overwrite your file**. Saving resumes automatically once the file is fixed.
-- If the backend is not running, the web UI shows "Cannot connect to the proxygen backend" and reconnects automatically. There is no browser localStorage mode; config lives only in the file the backend manages.
+- If the backend is not running, the web UI shows "Cannot connect to the proxygen backend" and reconnects automatically. The graph is not kept in the browser. The only thing stored in localStorage is the last directory typed into "write everything".
 - `position` in the graph file is canvas coordinates; you can ignore it when editing by hand.
 - The old `data/graph.json` (the TypeScript version's location) is not read automatically. Copy it to `~/.config/proxygen/graph.json`; the format is identical.
 
 ## Notes
 
 - Exit groups have one member per port, so with many ports the sing-box outbound list grows large. Use "Member protocol" to filter.
-- New servers created in the UI verify certificates by default. Supply a trusted certificate matching the server domain; a self-signed certificate must be trusted by each client. Existing graphs retain their saved settings, and legacy graphs missing `skipVerify` retain the previous default of skipping verification.
+- New servers verify certificates by default, both in the UI and when a graph omits `skipVerify`. Supply a trusted certificate matching the server domain. A self-signed certificate must be trusted by each client, or set `skipVerify` to true.
 - Passwords are stored in plain text in the graph file.
 
 ## Security

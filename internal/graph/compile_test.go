@@ -230,7 +230,8 @@ func TestSnellNeedsAPSKOf12To255Bytes(t *testing.T) {
 	}
 }
 
-func TestSnellIsServedBySingboxAndPublishedInAllThreeFormats(t *testing.T) {
+// mihomo takes snell up to v5 only, so the v6 snell nodes stay out of Clash; Surge and sing-box still get them.
+func TestSnellIsServedBySingboxAndSurgeButNotClash(t *testing.T) {
 	b := &Builder{}
 	s := srv(b, "US", "us.example.com")
 	sub := b.Add(KindSubscription, nil)
@@ -240,8 +241,8 @@ func TestSnellIsServedBySingboxAndPublishedInAllThreeFormats(t *testing.T) {
 	if in["type"] != "snell" || in["version"] != 6.0 || in["psk"] != "snell-psk-123456" || in["tls"] != nil || in["users"] != nil {
 		t.Errorf("inbound = %v", in)
 	}
-	if !strings.Contains(file(t, r, "client/surge/selfhost.conf"), "US-Snell-8300 = snell, us.example.com, 8300, psk=\"snell-psk-123456\", version=6, mode=default, reuse=true, tfo=true") ||
-		!strings.Contains(file(t, r, "client/clash/selfhost.yaml"), `type: "snell"`) ||
+	if !strings.Contains(file(t, r, "client/surge/selfhost.conf"), "US-Snell-8300=snell,us.example.com,8300,version=6,psk=\"snell-psk-123456\",mode=default,tfo=true,reuse=true") ||
+		strings.Contains(file(t, r, "client/clash/selfhost.yaml"), "snell") ||
 		!strings.Contains(file(t, r, "client/sing-box/selfhost.json"), `"type": "snell"`) {
 		t.Errorf("client files: %v", paths(r))
 	}
@@ -546,12 +547,23 @@ func TestOnlyTheChosenFormatsAreEmittedAndExtraNodesAreAppended(t *testing.T) {
 	b, hk, _, sub := subFleet()
 	data := sub.Data.(*SubscriptionData)
 	data.Formats = []string{"clash"}
-	data.Extra = []ExtraNode{{Name: "Raw", Clash: jsonobj.O("type", "ss", "server", "x", "port", 1.0)}}
+	data.Extra = []ExtraNode{{Name: "Raw", Clash: jsonobj.O("type", "ss", "server", "x", "port", 1.0, "cipher", "aes-128-gcm", "password", "p")}}
 	b.Link(prx(b, "trojan", "pw", "8400"), "deploy", hk, "in").Link(hk, "nodes", sub, "in")
 	r := Compile(b.Graph())
 	eq(t, paths(r), []string{"server/hk/sing-box/config.json", "client/clash/selfhost.yaml"})
-	if y := file(t, r, "client/clash/selfhost.yaml"); !strings.Contains(y, `- name: "Raw"`) && !strings.Contains(y, "  - type: \"ss\"\n    server: \"x\"\n    port: 1\n    name: \"Raw\"") {
+	if y := file(t, r, "client/clash/selfhost.yaml"); !strings.Contains(y, `"name":"Raw"`) {
 		t.Errorf("yaml:\n%s", y)
+	}
+}
+
+func TestRejectedClashExtraIsAnError(t *testing.T) {
+	b, hk, _, sub := subFleet()
+	data := sub.Data.(*SubscriptionData)
+	data.Formats = []string{"clash"}
+	data.Extra = []ExtraNode{{Name: "Raw", Clash: jsonobj.O("type", "ss", "server", "x", "port", 1.0)}}
+	b.Link(prx(b, "trojan", "pw", "8400"), "deploy", hk, "in").Link(hk, "nodes", sub, "in")
+	if r := Compile(b.Graph()); !hasIssue(r, "error", "dropped Raw") {
+		t.Fatalf("issues = %v", r.Issues)
 	}
 }
 
@@ -652,7 +664,7 @@ func TestParseFillsDefaultsDropsRemovedFieldsAndRoundTrips(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := g.Nodes[0].Server()
-	if s.Name != "X" || !s.Enabled || s.HostRule != "{port}" || !s.SkipVerify {
+	if s.Name != "X" || !s.Enabled || s.HostRule != "{port}" || s.SkipVerify {
 		t.Errorf("server = %+v", s)
 	}
 	text := FormatGraph(g)

@@ -97,7 +97,7 @@ export function NodeShell({ id, title, subtitle, icon, kind, selected, width = 3
   return (
     <div
       className={cn(
-        'relative rounded-2xl border bg-card/95 text-foreground shadow-2xl backdrop-blur-xl transition-shadow',
+        'relative rounded-2xl border bg-card/95 text-foreground shadow-2xl backdrop-blur-xl transition-[box-shadow,border-color] duration-150 ease-out',
         'border-border',
         selected && 'border-primary ring-2 ring-primary/60',
         hasError && !selected && 'border-red-500/60 ring-1 ring-red-500/40',
@@ -134,7 +134,7 @@ export function NodeShell({ id, title, subtitle, icon, kind, selected, width = 3
                 <div className="min-w-0">
                   {input && (
                     <>
-                      <Handle type="target" position={Position.Left} id={input.id} className={cn('!size-3.5 !rounded-full !border-2 !shadow-md', TONES[input.tone])} />
+                      <Handle type="target" position={Position.Left} id={input.id} className={cn('!size-3.5 !rounded-full !border-2 !shadow-md transition-transform duration-150 ease-out', TONES[input.tone])} />
                       <span className="pointer-events-none block text-[11px] leading-4 text-muted-foreground">{input.label}</span>
                     </>
                   )}
@@ -143,7 +143,7 @@ export function NodeShell({ id, title, subtitle, icon, kind, selected, width = 3
                   {output && (
                     <>
                       <span className="pointer-events-none block text-[11px] leading-4 text-muted-foreground">{output.label}</span>
-                      <Handle type="source" position={Position.Right} id={output.id} className={cn('!size-3.5 !rounded-full !border-2 !shadow-md hover:!scale-125', TONES[output.tone])} />
+                      <Handle type="source" position={Position.Right} id={output.id} className={cn('!size-3.5 !rounded-full !border-2 !shadow-md transition-transform duration-150 ease-out hover:!scale-125', TONES[output.tone])} />
                     </>
                   )}
                 </div>
@@ -160,7 +160,7 @@ export function NodeShell({ id, title, subtitle, icon, kind, selected, width = 3
               {issue.message}
             </p>
           ))}
-          {issues.length > 3 && <p className="text-[11px] text-muted-foreground/70">{issues.length - 3} more, see “Output”</p>}
+          {issues.length > 3 && <p className="text-[11px] text-muted-foreground/70">{issues.length - 3} more, see Issues</p>}
         </div>
       )}
 

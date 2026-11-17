@@ -1,8 +1,8 @@
 import { Background, BackgroundVariant, Controls, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow } from '@xyflow/react';
-import { ChevronDown, Copy, Eye, FileCog, HardDriveDownload, Loader2, Plus, RefreshCw } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { ChevronDown, Copy, Download, Ellipsis, Eye, FileCog, HardDriveDownload, Loader2, Plus, RefreshCw } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Toaster, toast } from 'sonner';
+import { toast } from 'sonner';
 import { AppHeader } from '@/shared/layout/AppHeader.tsx';
 import type { InspectorTabDef } from '@/shared/layout/AppHeader.tsx';
 import { Inspector } from '@/shared/layout/Inspector.tsx';
@@ -11,12 +11,14 @@ import { ConfigsStatus } from '@/features/configs/StatusBadge.tsx';
 import { TemplateDialog } from '@/features/configs/TemplateDialog.tsx';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu';
 import { Input } from '@/shared/ui/input';
 import { Field } from '@/shared/ui/fields.tsx';
 import { NODE_FEEDS } from '@/features/configs/model.ts';
 import type { ConfigNodeKind } from '@/features/configs/model.ts';
-import { useConfigsStore } from '@/features/configs/store.ts';
+import { toFile, useConfigsStore } from '@/features/configs/store.ts';
+import { downloadBlob } from '@/shared/lib/files.ts';
+import { motionMs } from '@/shared/lib/motion';
 
 const MINIMAP: Record<string, string> = { link: '#34d399', rules: '#fbbf24', text: '#38bdf8', config: '#a78bfa' };
 
@@ -25,7 +27,7 @@ function Canvas() {
   const { fitView } = useReactFlow();
   // Frame the canvas after a whole file was loaded, not on every edit.
   useEffect(() => {
-    const timer = setTimeout(() => void fitView({ padding: 0.2, maxZoom: 1, duration: 300 }), 120);
+    const timer = setTimeout(() => void fitView({ padding: 0.2, maxZoom: 1, duration: motionMs(300) }), 120);
     return () => clearTimeout(timer);
   }, [loadId, fitView]);
   // A wire takes the colour of what it carries.
@@ -105,8 +107,8 @@ function PreviewBody() {
         <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground" title={output && preview ? `${preview.dir}/${output.path}` : undefined}>{output && preview ? `${preview.dir}/${output.path}` : ''}</span>
         {output?.content && <Button variant="outline" size="icon-sm" title="Copy" onClick={() => { void navigator.clipboard.writeText(output.content); toast.success('Copied'); }}><Copy /></Button>}
       </div>
-      {previewError && <p className="rounded-lg bg-red-500/10 px-3 py-2 text-xs whitespace-pre-wrap text-red-300">{previewError}</p>}
-      {general.map((issue, index) => <p key={index} className="rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-300">{issue.message}</p>)}
+      {previewError && <p className="rounded-lg bg-red-500/10 px-3 py-2 text-xs whitespace-pre-wrap text-red-300 animate-in fade-in-0 duration-150 ease-out">{previewError}</p>}
+      {general.map((issue, index) => <p key={index} className="rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-300 animate-in fade-in-0 duration-150 ease-out">{issue.message}</p>)}
       {preview && preview.fetched.length > 0 && (
         <ul className="flex flex-col gap-1">
           {preview.fetched.map(f => (
@@ -149,11 +151,53 @@ const TABS: InspectorTabDef[] = [
   { id: 'output', label: 'Write', icon: HardDriveDownload },
 ];
 
+/** The gestures the config canvas answers to, listed in the menu rather than drawn over the canvas. */
+const SHORTCUTS: Array<[keys: string, action: string]> = [
+  ['Drag', 'Box-select'],
+  ['Delete / ⌫', 'Remove node or wire'],
+  ['Double-click', 'Edit the template'],
+  ['Space / middle drag', 'Pan'],
+];
+
+/** The page's document menu, next to the mark: the same place and trigger as the graph page's. */
+function PageMenu() {
+  const exportConfigs = () => {
+    const { dir, templates, nodes, edges } = useConfigsStore.getState();
+    downloadBlob('configs.json', `${JSON.stringify(toFile({ dir, templates, nodes, edges }), null, 2)}\n`, 'application/json');
+  };
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon-sm" title="More actions" aria-label="More actions"><Ellipsis /></Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-64">
+        <DropdownMenuItem onSelect={exportConfigs}><Download />Export JSON</DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel>Canvas shortcuts</DropdownMenuLabel>
+        {SHORTCUTS.map(([keys, action]) => (
+          <div key={keys} className="flex items-center justify-between gap-4 px-2 py-1 text-xs text-muted-foreground">
+            <span>{action}</span>
+            <kbd className="font-mono text-[11px] text-foreground/80">{keys}</kbd>
+          </div>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function Page() {
   const { status, error, refresh, previewBusy, load } = useConfigsStore(useShallow(s => ({ status: s.status, error: s.error, refresh: s.refresh, previewBusy: s.previewBusy, load: s.load })));
   const empty = useConfigsStore(s => s.nodes.length === 0);
-  // The page's one inspector, like the graph page's: opening a tab replaces the one shown.
-  const [tab, setTab] = useState<string | null>('preview');
+  const hasConfigs = useConfigsStore(s => s.nodes.some(n => n.type === 'config'));
+  // The page's one panel, like the graph page's: opening a tab replaces the one shown. It starts closed, so the empty
+  // state is not crowded by a panel with nothing to preview; the first config opens it once.
+  const [tab, setTab] = useState<string | null>(null);
+  const openedOnce = useRef(false);
+  useEffect(() => {
+    if (openedOnce.current || status !== 'ready' || !hasConfigs) return;
+    openedOnce.current = true;
+    setTab('preview');
+  }, [status, hasConfigs]);
   const toggle = (id: string) => setTab(current => (current === id ? null : id));
   return (
     <div className="flex h-full w-full flex-col">
@@ -168,8 +212,9 @@ function Page() {
         tabs={TABS}
         active={tab}
         onSelect={toggle}
+        menu={<PageMenu />}
       />
-      {status === 'loading' && <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Loading…</div>}
+      {status === 'loading' && <div className="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Loading configs…</div>}
       {status === 'offline' && <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Cannot reach the proxygen backend</div>}
       {status === 'invalid' && (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-xs">
@@ -179,14 +224,14 @@ function Page() {
         </div>
       )}
       {status === 'ready' && (
-        <div className="flex min-h-0 flex-1">
+        <div className="relative flex min-h-0 flex-1">
           <div className="relative min-w-0 flex-1">
             <div className="absolute inset-0">
               <Canvas />
             </div>
             {empty && (
               <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-                <div className="pointer-events-auto flex max-w-sm flex-col items-center gap-2 rounded-2xl border bg-card/90 p-8 text-center shadow-2xl backdrop-blur">
+                <div className="pointer-events-auto flex max-w-sm flex-col items-center gap-2 rounded-2xl border bg-card/90 p-8 text-center shadow-2xl backdrop-blur animate-in fade-in-0 zoom-in-95 duration-200 ease-out">
                   <div className="flex size-10 items-center justify-center rounded-xl bg-violet-500/15 text-violet-300"><FileCog className="size-5" /></div>
                   <h2 className="text-sm font-semibold">No configs yet</h2>
                   <p className="text-xs leading-relaxed text-muted-foreground">
@@ -205,7 +250,6 @@ function Page() {
         </div>
       )}
       <TemplateDialog />
-      <Toaster theme="dark" position="bottom-center" />
     </div>
   );
 }

@@ -26,6 +26,9 @@ describe('editing a split', () => {
     useGraphStore.getState().updateData(split.id, { rules: ['443', '8000-8999'] });
     expect(useGraphStore.getState().edges.map(e => e.sourceHandle)).toEqual(['port:443']);
 
+    useGraphStore.getState().updateData(split.id, { rules: ['8000-8999'] });
+    expect(useGraphStore.getState().edges).toEqual([]);
+
     useGraphStore.getState().updateData(split.id, { mode: 'protocol' });
     expect(useGraphStore.getState().edges).toEqual([]);
   });

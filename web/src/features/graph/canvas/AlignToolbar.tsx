@@ -19,7 +19,7 @@ export function AlignToolbar() {
   if (count < 2 && selected < 2) return null;
 
   return (
-    <div className="absolute top-[64px] left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-xl border bg-popover/95 px-2 py-1.5 shadow-xl backdrop-blur-xl">
+    <div className="absolute top-[64px] left-1/2 z-20 flex max-w-[calc(100%_-_16px)] -translate-x-1/2 animate-in fade-in-0 zoom-in-95 items-center gap-1 overflow-x-auto rounded-xl border bg-popover/95 px-2 py-1.5 shadow-xl backdrop-blur-xl duration-150 ease-out [&>*]:shrink-0">
       <span className="px-1.5 text-[11px] font-medium text-muted-foreground">{count === selected ? `${count} selected` : `${selected} selected · ${count} nodes`}</span>
       {ALIGN_GROUPS.map((group, index) => (
         <div key={index} className="flex items-center gap-0.5 border-l pl-1">

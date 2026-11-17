@@ -5,3 +5,5 @@
 
 ## UI
 - Prefers English UI copy, and labels kept short (avoid long verbose names) so elements stay compact and foldable. Confidence: 0.7
+- Wants the nav/header structure unified across pages and modules: same zones, same control positions, even if a page has fewer actions — so switching pages doesn't shift layout. Confidence: 0.75
+- Places a page's overflow ("more actions") dropdown in the left zone next to the logo, not in the right-hand action cluster. Confidence: 0.65
