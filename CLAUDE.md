@@ -35,7 +35,7 @@ cd web && pnpm typecheck                   # tsc --noEmit (also part of pnpm bui
 
 Go package layering (`internal/`):
 - `graph`: pure, side-effect-free model, parsing (defaults filled, unknown fields dropped), validation, and generation of sing-box/subscription output. Uses `jsonobj` (order-preserving JSON), `issue`, and `convert`.
-- `convert`: Surge lines and mihomo proxy lists, produced by `sub-store-convert` (Sub-Store's conversion core in an embedded JS VM). It is a local `replace` to `../sub-store-convert` in `go.mod`, so that checkout must sit beside this one. A converter that drops a proxy is an error, never a silent omission.
+- `convert`: Surge lines and mihomo proxy lists, produced by `sub-store-convert` (Sub-Store's conversion core in an embedded JS VM), pinned to the published release in `go.mod`. A converter that drops a proxy is an error, never a silent omission.
 - `configs`: full client configs (Go `text/template` templates + slots wired on a second canvas, Surge validity checks). Independent of `graph`; only depends on `jsonobj` and `issue`.
 - `deploy`: remote shell scripts as testable strings (preflight, upload, check, replace, health check, rollback, ufw). A leaf package that `graph` imports (not the reverse).
 - `ops`: ssh execution, subscription fetch/cache, flows, job queue. `probe`: in-process connection tests using the embedded sing-box library (registers only trojan/hysteria2/anytls/snell; version pinned in `go.mod`).
