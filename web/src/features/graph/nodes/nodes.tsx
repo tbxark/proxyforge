@@ -369,9 +369,11 @@ export function ServerNode({ id, data, selected }: NodeProps) {
           <span className="text-[11px] text-muted-foreground">Clients skip certificate verification (self-signed)</span>
           <Switch checked={d.skipVerify} onCheckedChange={skipVerify => update({ skipVerify })} />
         </label>
+        {d.skipVerify && <p className="text-[11px] text-amber-300">Certificate verification is disabled. Clients cannot authenticate the server; use a trusted certificate and turn this off when possible.</p>}
+        {!d.skipVerify && <p className="text-[11px] text-muted-foreground">Clients require a trusted certificate matching the server domain. Self-signed certificates need to be trusted by each client.</p>}
         {advanced('singboxContainer', 'sing-box container')}
         {advanced('singboxPath', 'sing-box config path')}
-        {advanced('certPath', 'Self-signed certificate path')}
+        {advanced('certPath', 'Certificate path')}
         {advanced('keyPath', 'Private key path')}
       </Advanced>
     </NodeShell>

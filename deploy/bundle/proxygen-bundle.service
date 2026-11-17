@@ -1,10 +1,10 @@
 [Unit]
-Description=proxygen bundle server (nodes.tbxark.cn)
+Description=proxygen bundle server
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-# Listens on localhost only; Caddy terminates TLS for nodes.tbxark.cn (see Caddyfile.snippet).
+# Listens on localhost only; Caddy terminates TLS (see Caddyfile.snippet).
 # The configs file is replaced by `proxygen bundle publish`; the server reloads it without a restart.
 ExecStart=/usr/local/bin/proxygen-bundle -addr 127.0.0.1:8092 -configs /etc/proxygen/bundle.txt
 Restart=on-failure

@@ -132,10 +132,11 @@ export function GraphPage() {
             <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
               <div className="pointer-events-auto flex max-w-sm flex-col items-center gap-3 rounded-2xl border bg-card/90 p-8 text-center shadow-2xl backdrop-blur">
                 <div className="flex size-10 items-center justify-center rounded-xl bg-primary/15 text-primary"><Workflow className="size-5" /></div>
-                <h2 className="text-sm font-semibold">Canvas is empty</h2>
+                <h2 className="text-sm font-semibold">Get started</h2>
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  Start with “Add node”: proxy node → server → output. Connect a proxy to a server to deploy it, or to a subscription to publish it to clients.
+                  Load the sample to explore, or use “Add node” to connect a proxy to a server and the server to a subscription. Open Output to preview the generated files.
                 </p>
+                <p className="text-xs leading-relaxed text-muted-foreground">Replace sample addresses and passwords before use. For deployment, configure an SSH alias and preview the changes first.</p>
                 <Button size="sm" onClick={() => void fetchSample().then(sync.replaceGraph, error => toast.error(`Failed to load sample: ${error instanceof Error ? error.message : String(error)}`))}>Load sample</Button>
               </div>
             </div>

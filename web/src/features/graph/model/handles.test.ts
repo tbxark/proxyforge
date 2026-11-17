@@ -5,6 +5,10 @@ import { canConnect, defaultData, handleIds, handleTone } from './index.ts';
 const KINDS: NodeKind[] = ['proxy', 'server', 'direct', 'warp', 'relay', 'deployHub', 'exitHub', 'split', 'frame', 'subscription'];
 const node = (type: NodeKind) => ({ type, data: defaultData(type) });
 
+it('verifies certificates for newly created servers', () => {
+  expect(defaultData('server').skipVerify).toBe(false);
+});
+
 describe('connection points', () => {
   const wires = KINDS.flatMap(from => handleIds(from, 'out').flatMap(out => KINDS.flatMap(to => handleIds(to, 'in').flatMap(into => (canConnect(node(from), out, node(to), into) ? [{ from, out, to, into }] : [])))));
 

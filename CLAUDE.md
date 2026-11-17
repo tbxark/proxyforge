@@ -25,7 +25,7 @@ cd web && pnpm exec vitest run src/features/graph/store/graph.test.ts   # single
 cd web && pnpm typecheck                   # tsc --noEmit (also part of pnpm build)
 ```
 
-`internal/webui/dist/` is the `go:embed` target; only `.gitkeep` is tracked so `go build` works without building the UI (the server then serves no UI). Go version in `go.mod` is 1.27. `.editorconfig`: spaces, LF, final newline.
+`internal/webui/dist/` is the `go:embed` target and its built UI is tracked so `go install` includes it. Rebuild and commit it after frontend changes. Go version in `go.mod` is 1.27. `.editorconfig`: spaces, LF, final newline.
 
 ## Architecture
 

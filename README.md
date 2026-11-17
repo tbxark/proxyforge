@@ -7,19 +7,47 @@ Describe your proxies as a graph: proxy nodes, servers, and subscriptions connec
 - **All data lives in `~/.config/proxygen/`** (directory mode 700; override with `PROXYGEN_HOME`). `graph.json` is the single source of truth (mode 600). `out/` is the default output directory for `generate`.
 - **Two ways to edit the same file.** Edit the JSON directly for small changes, or use the web canvas for larger ones. The web UI watches the file for external changes.
 - **CLI and web share one code path** (`internal/ops`), so deploying from the web does exactly what `proxygen deploy` does.
-- **Scope:** trojan, hysteria2, anytls, and snell (all provided by sing-box >= 1.14), WARP egress, exit groups that reuse nodes from other servers, and three client formats (sing-box, Clash, Surge). Every protocol listens directly on its own port. Certificates are self-signed (`/etc/sing-box/cert.pem` and `key.pem`), and clients skip certificate verification by default.
+- **Scope:** trojan, hysteria2, anytls, and snell (all provided by sing-box >= 1.14), WARP egress, exit groups that reuse nodes from other servers, and three client formats (sing-box, Clash, Surge). Every protocol listens directly on its own port. Supply certificates at `/etc/sing-box/cert.pem` and `key.pem`, or configure their paths on each server.
 
 ## Quick start
 
+Install with Go 1.27 or newer. The Go binary directory (normally `~/go/bin`)
+must be on your `PATH`. The prebuilt web UI is included in the Go module, so
+installing it does not require Node.js or pnpm:
+
 ```sh
-make prepare    # install web dependencies (pnpm)
-make dev        # development: Go backend on 127.0.0.1:8787 + Vite with hot reload
-make install    # production: build the web UI, embed it, go install proxygen
-proxygen        # same as `proxygen serve`: open http://127.0.0.1:8787
-proxygen generate   # write files to ~/.config/proxygen/out/
-proxygen configs    # render full client configs (from ~/.config/proxygen/configs.json)
-proxygen deploy     # ufw + deploy + restart + connection test
+go install github.com/tbxark/proxy/cmd/proxygen@latest
+proxygen
 ```
+
+For development, install Node.js and pnpm, then run `make prepare` and
+`make dev`. Run `pnpm --dir web build` after changing the UI and include the
+updated `internal/webui/dist/` files in the commit. `make install` rebuilds the
+UI before installing from a local checkout.
+
+To try generation without a server, use the sample from a repository checkout
+in an isolated home:
+
+```sh
+mkdir -p /tmp/proxygen-demo
+cp examples/starter.json /tmp/proxygen-demo/graph.json
+PROXYGEN_HOME=/tmp/proxygen-demo proxygen generate
+```
+
+Inspect `/tmp/proxygen-demo/out/`, or run `PROXYGEN_HOME=/tmp/proxygen-demo
+proxygen` to explore the graph in the UI. The example uses a reserved IP,
+placeholder domain and password; it is not a working server configuration.
+Before real use, replace them with your own values, use a trusted certificate
+matching the domain, and keep certificate verification enabled. The graph and
+generated files contain passwords. Remove the demo directory when finished.
+
+For deployment, configure an SSH alias and an existing remote Docker container
+first; see [Deployment](#deployment). `make dev` starts the development UI.
+Run `proxygen doctor` to check the local graph, embedded UI, and SSH availability.
+It does not connect to servers or check their certificates, Docker, or firewall.
+Use `proxygen doctor --remote --server NAME` to check SSH, the configured Docker
+container, config directory permissions and the running sing-box version. This
+does not validate certificates or external port reachability.
 
 ## Full client configs
 
@@ -299,8 +327,7 @@ proxygen bundle publish        # each time after: generate + render configs + pa
 - `afterUpdate` in `bundle.json` runs after each successful upload (both `publish` and `push`), e.g. to refresh Surge's external resources:
   ```json
   "afterUpdate": [
-    "surge-cli external-resource update 254531ecee0101ff1ff11d9f6abd3ef3",
-    "surge-cli external-resource update beb7df4a37695e33ab90da81a509a141"
+    "surge-cli external-resource update YOUR_RESOURCE_ID"
   ]
   ```
   The commands run with `sh -c` in order, and the first failure stops the list. The bundle is already uploaded by then, so the command exits non-zero but the upload is kept. Nothing runs if the upload is refused or fails.
@@ -313,7 +340,7 @@ Server side (install once): cross-compile `./cmd/bundle-server`, install `deploy
 Back up the config that cannot be regenerated (`graph.json`, `configs.json`, `key.json`, `bundle.json`) into **one file**, encrypted with your SSH public key (for example, the one you uploaded to GitHub). Backing up needs no passphrase, and the output can go anywhere (iCloud Drive, a private git repo, a USB drive). Only the matching **private** key can open it. It uses the [age](https://age-encryption.org) format, which is built in, so nothing extra needs installing.
 
 ```sh
-proxygen backup init --recipient ~/.ssh/id_ed25519.pub --identity ~/.ssh/id_ed25519 --out ~/Library/Mobile\ Documents/com~apple~CloudDocs/proxygen/
+proxygen backup init --recipient ~/.ssh/id_ed25519.pub --identity ~/.ssh/id_ed25519 --out ~/proxygen-backups/
 proxygen backup                       # each time after: write a new encrypted backup
 proxygen backup restore [--dry-run]   # new machine or after a disaster: open with the private key and restore
 ```
@@ -341,7 +368,7 @@ Leftover `engine`, `snellContainer`, and `snellPath` fields in old graph files a
 ## Notes
 
 - Exit groups have one member per port, so with many ports the sing-box outbound list grows large. Use "Member protocol" to filter.
-- Certificates are self-signed, and `skipVerify` is on by default. To have clients verify certificates, provide a trusted certificate and turn it off.
+- New servers created in the UI verify certificates by default. Supply a trusted certificate matching the server domain; a self-signed certificate must be trusted by each client. Existing graphs retain their saved settings, and legacy graphs missing `skipVerify` retain the previous default of skipping verification.
 - Passwords are stored in plain text in the graph file.
 
 ## Security

@@ -31,6 +31,7 @@ Commands:
   rollback   Restore the previous version on a server
   status     Show container state on the servers
   path       Print where the configuration is kept
+  doctor     Check local configuration and deployment prerequisites
 
 Everything is saved in ~/.config/proxygen/ (set PROXYGEN_HOME to use another directory).
 
@@ -43,6 +44,7 @@ serve:    --addr <host:port> (default 127.0.0.1:8787)  --open
 generate: --out <dir> (default ~/.config/proxygen/out; without it, output nodes with a directory also write there)
 configs:   --only <names> (config names or node ids; default: all)  --out <dir> (default: the file's "dir", or ~/.config/proxygen/out/configs)
           --offline (use the links as last fetched, no network)  --stdout
+doctor:   --remote (check selected servers over SSH)  --server <names>
 deploy:   --dry-run  --yes  --no-test  --no-firewall  --prune-unmanaged  --url <url>
 firewall: --dry-run  --yes  --prune-unmanaged
 test:     --node <names>  --url <url>  --timeout <s>  --verbose (log and timings of every node)
@@ -80,7 +82,7 @@ type options struct {
 	configs, only                                string
 	timeout                                      int
 	yes, dryRun, noTest, noFirewall, prune, open bool
-	stdout, offline, verbose                     bool
+	stdout, offline, verbose, remote             bool
 }
 
 func parseFlags(command string, args []string) (*options, error) {
@@ -108,6 +110,7 @@ func parseFlags(command string, args []string) (*options, error) {
 	fs.BoolVar(&o.noFirewall, "no-firewall", false, "")
 	fs.BoolVar(&o.prune, "prune-unmanaged", false, "")
 	fs.BoolVar(&o.open, "open", false, "")
+	fs.BoolVar(&o.remote, "remote", false, "")
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}
@@ -125,7 +128,7 @@ func dispatch(ctx context.Context, command string, args []string) error {
 		return backupCommand(ctx, args)
 	}
 	switch command {
-	case "serve", "generate", "configs", "deploy", "firewall", "test", "rollback", "status", "path":
+	case "serve", "generate", "configs", "deploy", "firewall", "test", "rollback", "status", "path", "doctor":
 	default:
 		return fmt.Errorf("unknown command %q\n\n%s", command, usage)
 	}
@@ -151,6 +154,11 @@ func dispatch(ctx context.Context, command string, args []string) error {
 		return nil
 	case "serve":
 		return serve(ctx, graphPath, o)
+	case "doctor":
+		if err := doctor(home, graphPath); err != nil || !o.remote {
+			return err
+		}
+		return doctorRemote(ctx, graphPath, splitList(o.server), ops.SSH)
 	}
 	configsPath := o.configs
 	if configsPath == "" {

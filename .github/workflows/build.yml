@@ -1,0 +1,34 @@
+name: Build and test
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm --dir web install --frozen-lockfile
+      - run: pnpm --dir web test
+      - run: pnpm --dir web build
+      - name: Check embedded UI is up to date
+        run: |
+          touch internal/webui/dist/.gitkeep
+          if [ -n "$(git status --porcelain --untracked-files=all -- internal/webui/dist)" ]; then
+            git status --short --untracked-files=all -- internal/webui/dist
+            echo 'Run pnpm --dir web build and commit the updated embedded UI.' >&2
+            exit 1
+          fi
+      - run: go test ./...

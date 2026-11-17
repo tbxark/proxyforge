@@ -272,7 +272,7 @@ export function defaultData<K extends NodeKind>(kind: K): NodeDataMap[K] {
       domain: '',
       ssh: '',
       hostRule: '{port}',
-      skipVerify: true,
+      skipVerify: false,
       singboxContainer: '',
       singboxPath: '',
       certPath: '',

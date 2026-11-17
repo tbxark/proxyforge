@@ -1,8 +1,6 @@
 node_modules
 bin/
-# The UI build is embedded into the binary; only the placeholder is tracked so `go build` works on a fresh checkout.
-internal/webui/dist/*
-!internal/webui/dist/.gitkeep
+# The built UI is tracked so that go install can embed it without Node.js.
 # Graph files hold passwords; the real one lives in ~/.config/proxygen/.
 data/
 *.graph.json
@@ -39,3 +37,5 @@ bundle/env.json
 
 # Go workspace file
 go.work
+/.oil-ui
+/internal/webui/dist
