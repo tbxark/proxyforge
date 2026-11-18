@@ -252,7 +252,7 @@ export function DeployPanel({ canDeploy, reason }: { canDeploy: boolean; reason:
         <div className="flex flex-col gap-3 border-t px-3 py-3">
           <Option label="Sync firewall (ufw)" hint="Open new ports first, then remove unneeded ports after a successful deploy. 22/80/443 are left alone" checked={firewall} onChange={setFirewall} />
           <Option label="Also prune ufw rules not created by this tool" hint="Only removes single-port rules; leaves port ranges and 22/80/443 alone. Use with care." checked={prune} onChange={setPrune} warn />
-          <Option label="Test connection after deploy" hint="Tests each node with a local sing-box (requires sing-box ≥ 1.14 installed locally)" checked={test} onChange={setTest} />
+          <Option label="Test connection after deploy" hint="Probes each published node using the built-in sing-box engine on the proxygen host" checked={test} onChange={setTest} />
         </div>
       </details>
 

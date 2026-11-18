@@ -38,7 +38,7 @@ Go package layering (`internal/`):
 - `convert`: Surge lines and mihomo proxy lists, produced by `sub-store-convert` (Sub-Store's conversion core in an embedded JS VM), pinned to the published release in `go.mod`. A converter that drops a proxy is an error, never a silent omission.
 - `configs`: full client configs (Go `text/template` templates + slots wired on a second canvas, Surge validity checks). Independent of `graph`; only depends on `jsonobj` and `issue`.
 - `deploy`: remote shell scripts as testable strings (preflight, upload, check, replace, health check, rollback, ufw). A leaf package that `graph` imports (not the reverse).
-- `ops`: ssh execution, subscription fetch/cache, flows, job queue. `probe`: in-process connection tests using the embedded sing-box library (registers only trojan/hysteria2/anytls/snell; version pinned in `go.mod`).
+- `ops`: ssh execution, subscription fetch/cache, flows, job queue. `probe`: in-process connection tests using the embedded sing-box library (registers all 8 client protocols: trojan, hysteria2, anytls, snell, vless, vmess, shadowsocks, tuic; version pinned in `go.mod`).
 - `store`: reads/writes `~/.config/proxygen` with permissions and revisions; `atomicfile`: temp-file + rename writes (mode 600).
 - `bundle` (AES-256-GCM encrypted distribution, token file, HTTP handler; served by the standalone `cmd/bundle-server` on the VPS) and `backup` (age encryption to SSH public keys).
 

@@ -1,13 +1,17 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tbxark/proxy/internal/configs"
 	"github.com/tbxark/proxy/internal/graph"
@@ -227,6 +231,24 @@ func TestConfigsWritesNothingWhenOneOfThemFails(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "out", "configs", "fine.txt")); err == nil {
 		t.Error("a half-broken set must not be written")
 	}
+
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldStdout := os.Stdout
+	os.Stdout = w
+	code := run(context.Background(), []string{"configs", "--stdout"})
+	_ = w.Close()
+	os.Stdout = oldStdout
+	out, _ := io.ReadAll(r)
+	_ = r.Close()
+	if code == 0 {
+		t.Fatal("--stdout with a failing config must fail")
+	}
+	if len(out) != 0 {
+		t.Errorf("--stdout wrote partial output on failure: %q", out)
+	}
 }
 
 func TestRollbackRefusesDryRunBeforeTouchingAnyServer(t *testing.T) {
@@ -234,7 +256,118 @@ func TestRollbackRefusesDryRunBeforeTouchingAnyServer(t *testing.T) {
 	if err := store.Write(store.GraphPath(dir), graph.Sample()); err != nil {
 		t.Fatal(err)
 	}
-	if code := run(context.Background(), []string{"rollback", "--dry-run"}); code == 0 {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldStderr := os.Stderr
+	os.Stderr = w
+	code := run(context.Background(), []string{"rollback", "--dry-run"})
+	_ = w.Close()
+	os.Stderr = oldStderr
+	errOut, _ := io.ReadAll(r)
+	_ = r.Close()
+	if code == 0 {
 		t.Error("rollback has nothing to preview; --dry-run must be refused")
+	}
+	if !strings.Contains(string(errOut), "use deploy --dry-run") {
+		t.Errorf("expected guidance error mentioning deploy --dry-run, got %q", errOut)
+	}
+}
+
+func TestTestFailsWhenFilterMatchesNoNodes(t *testing.T) {
+	dir := home(t)
+	if err := store.Write(store.GraphPath(dir), graph.Sample()); err != nil {
+		t.Fatal(err)
+	}
+	if code := run(context.Background(), []string{"test", "--node", "does-not-exist"}); code == 0 {
+		t.Fatal("test with unmatched --node filter must fail")
+	}
+	if code := run(context.Background(), []string{"test", "--server", "no-such-server"}); code == 0 {
+		t.Fatal("test with unmatched --server filter must fail")
+	}
+}
+
+func TestServeListensOnEphemeralPortAndClosesSSEOnCancel(t *testing.T) {
+	dir := home(t)
+	graphPath := store.GraphPath(dir)
+	if err := store.Write(graphPath, graph.Sample()); err != nil {
+		t.Fatal(err)
+	}
+
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = w.Close()
+		_ = r.Close()
+	}()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	serveDone := make(chan error, 1)
+	go func() {
+		serveDone <- serveWith(ctx, graphPath, &options{addr: "127.0.0.1:0"}, w)
+	}()
+
+	urlCh := make(chan string, 1)
+	urlRe := regexp.MustCompile(`http://127\.0\.0\.1:\d+/`)
+	go func() {
+		br := bufio.NewReader(r)
+		for {
+			line, err := br.ReadString('\n')
+			if m := urlRe.FindString(line); m != "" {
+				urlCh <- m
+				_, _ = io.Copy(io.Discard, br)
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+
+	var baseURL string
+	select {
+	case baseURL = <-urlCh:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for serve URL")
+	}
+
+	resp, err := http.Get(baseURL + "api/events")
+	if err != nil {
+		t.Fatalf("GET /api/events failed (ephemeral host allowlist broken?): %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream") {
+		t.Fatalf("SSE response = %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+
+	cancel()
+	select {
+	case err := <-serveDone:
+		_ = w.Close()
+		if err != nil {
+			t.Fatalf("serve returned error after cancel: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("serve did not shut down promptly with active SSE client")
+	}
+}
+
+func TestCommandsRejectFlagsBelongingToOtherCommands(t *testing.T) {
+	cases := [][]string{
+		{"status", "--dry-run"},
+		{"generate", "--only", "foo"},
+		{"deploy", "--offline"},
+		{"configs", "--server", "hk"},
+		{"path", "--graph", "x"},
+		{"doctor", "--stdout"},
+	}
+	for _, args := range cases {
+		if code := run(context.Background(), args); code == 0 {
+			t.Errorf("%v unexpectedly succeeded", args)
+		}
 	}
 }

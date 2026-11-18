@@ -9,11 +9,11 @@ import (
 
 // surgeBuiltin are the policies Surge knows without a definition.
 func surgeBuiltin(name string) bool {
-	return name == "DIRECT" || strings.HasPrefix(name, "REJECT")
+	return name == "DIRECT" || name == "HYBRID" || strings.HasPrefix(name, "REJECT")
 }
 
 // surgeRuleFlags trail a rule line after its policy.
-var surgeRuleFlags = []string{"no-resolve", "extended-matching", "force-remote-dns", "pre-matching"}
+var surgeRuleFlags = []string{"no-resolve", "extended-matching", "force-remote-dns", "pre-matching", "dns-failed"}
 
 // checkSurge reports what Surge itself would refuse in a rendered profile: a policy name defined twice (two nodes
 // with one name, a group named like a node), a policy group listing something that does not exist, and a rule that
@@ -66,8 +66,13 @@ func checkSurge(text string) error {
 			}
 		case "Rule":
 			fields := strings.Split(line, ",")
-			for len(fields) > 2 && slices.Contains(surgeRuleFlags, strings.TrimSpace(fields[len(fields)-1])) {
-				fields = fields[:len(fields)-1]
+			for len(fields) > 2 {
+				last := strings.TrimSpace(fields[len(fields)-1])
+				if slices.Contains(surgeRuleFlags, last) || strings.Contains(last, "=") {
+					fields = fields[:len(fields)-1]
+					continue
+				}
+				break
 			}
 			if len(fields) >= 2 {
 				uses = append(uses, use{where, "a rule", strings.TrimSpace(fields[len(fields)-1])})

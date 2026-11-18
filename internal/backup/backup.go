@@ -127,12 +127,24 @@ func isKept(name string) bool {
 // ParseRecipient reads an SSH public key: the line itself (`ssh-ed25519 AAAA…`) or the path of a .pub file.
 func ParseRecipient(value string) (age.Recipient, error) {
 	value = strings.TrimSpace(value)
-	if !strings.HasPrefix(value, "ssh-") {
+	if !(strings.HasPrefix(value, "ssh-") && strings.ContainsAny(value, " \t")) {
 		data, err := os.ReadFile(expandHome(value))
 		if err != nil {
 			return nil, fmt.Errorf("recipient %q is neither an SSH public key nor a readable file: %w", value, err)
 		}
-		value = strings.TrimSpace(strings.SplitN(string(data), "\n", 2)[0])
+		var keyLine string
+		for _, line := range strings.Split(string(data), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			keyLine = line
+			break
+		}
+		if keyLine == "" {
+			return nil, fmt.Errorf("recipient file %q contains no SSH public key", value)
+		}
+		value = keyLine
 	}
 	r, err := agessh.ParseRecipient(value)
 	if err != nil {

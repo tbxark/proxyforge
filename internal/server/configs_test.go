@@ -177,3 +177,103 @@ func TestConfigsUseTheFetcherOfTheOptions(t *testing.T) {
 		t.Errorf("the answer was not kept where the fetcher says: %v", err)
 	}
 }
+
+func TestPutConfigsRejectsEmptyUnlessAllowEmptyIsTrue(t *testing.T) {
+	f := newFixture(t)
+	srv, _ := linkServer(t)
+	initial := configsState("", srv.URL+"/sub")
+	res, data := f.do("PUT", "/api/configs", map[string]any{"state": initial, "baseRevision": "missing"}, nil)
+	if res.StatusCode != 200 {
+		t.Fatalf("seed PUT: %d %s", res.StatusCode, data)
+	}
+	rev := decode(t, data)["revision"].(string)
+
+	empty := map[string]any{"version": 1, "dir": "", "templates": []any{}, "nodes": []any{}, "edges": []any{}}
+	res, data = f.do("PUT", "/api/configs", map[string]any{"state": empty, "baseRevision": rev}, nil)
+	if res.StatusCode != 422 {
+		t.Fatalf("accidental empty PUT: got %d (%s), want 422", res.StatusCode, data)
+	}
+
+	res, data = f.do("PUT", "/api/configs", map[string]any{"state": empty, "baseRevision": rev, "allowEmpty": true}, nil)
+	if res.StatusCode != 200 {
+		t.Fatalf("intentional allowEmpty PUT: got %d (%s), want 200", res.StatusCode, data)
+	}
+}
+
+func TestParseConfigsNormalisesDefaultsAndRejectsInvalidInput(t *testing.T) {
+	f := newFixture(t)
+	raw := `{
+		"version": 1,
+		"templates": [{"name": "t1", "format": "clash", "body": "x"}],
+		"nodes": [{"id": "n1", "type": "link"}],
+		"edges": null
+	}`
+	res, data := f.do("POST", "/api/configs/parse", raw, nil)
+	if res.StatusCode != 200 {
+		t.Fatalf("valid parse: got %d (%s), want 200", res.StatusCode, data)
+	}
+	body := decode(t, data)
+	templates, ok := body["templates"].([]any)
+	if !ok || len(templates) != 1 {
+		t.Fatalf("templates = %#v", body["templates"])
+	}
+	tpl := templates[0].(map[string]any)
+	if slots, ok := tpl["slots"].([]any); !ok || len(slots) != 0 {
+		t.Fatalf("slots should normalize to [], got %#v", tpl["slots"])
+	}
+	if edges, ok := body["edges"].([]any); !ok || len(edges) != 0 {
+		t.Fatalf("edges should normalize to [], got %#v", body["edges"])
+	}
+	node := body["nodes"].([]any)[0].(map[string]any)
+	if pos, ok := node["position"].(map[string]any); !ok || pos["x"] != float64(0) || pos["y"] != float64(0) {
+		t.Fatalf("position = %#v", node["position"])
+	}
+	if nodeData, ok := node["data"].(map[string]any); !ok || nodeData["format"] != "singbox" {
+		t.Fatalf("node data = %#v", node["data"])
+	}
+
+	bad := `{"version":1,"templates":[{"name":"t1","format":"clash","body":"","slots":[{"name":"bad-slot","kind":"text","default":""}]}],"nodes":[],"edges":[]}`
+	if res, _ = f.do("POST", "/api/configs/parse", bad, nil); res.StatusCode != 400 {
+		t.Errorf("bad slot name: got %d, want 400", res.StatusCode)
+	}
+
+	dupID := `{"version":1,"templates":[],"nodes":[{"id":"n1","type":"text"},{"id":"n1","type":"text"}],"edges":[]}`
+	if res, _ = f.do("POST", "/api/configs/parse", dupID, nil); res.StatusCode != 400 {
+		t.Errorf("duplicate node id: got %d, want 400", res.StatusCode)
+	}
+
+	// Non-configs JSON without "version" or literal null must be rejected instead of normalizing to an empty v1 set.
+	for name, payload := range map[string]string{
+		"empty object": `{}`,
+		"other json":   `{"AUTH_TOKEN":"secret"}`,
+		"null":         `null`,
+	} {
+		if res, body := f.do("POST", "/api/configs/parse", payload, nil); res.StatusCode != 400 {
+			t.Errorf("%s: got %d (%s), want 400", name, res.StatusCode, body)
+		}
+	}
+
+	// Hand-edited edges omitting id or sourceHandle are normalized with unique IDs and default "out" handle.
+	withEdges := `{
+		"version": 1,
+		"templates": [],
+		"nodes": [{"id": "n1", "type": "text"}, {"id": "c", "type": "config"}],
+		"edges": [
+			{"source": "n1", "target": "c", "targetHandle": "l"},
+			{"source": "n1", "target": "c", "targetHandle": "h"}
+		]
+	}`
+	res, data = f.do("POST", "/api/configs/parse", withEdges, nil)
+	if res.StatusCode != 200 {
+		t.Fatalf("edges parse: got %d (%s), want 200", res.StatusCode, data)
+	}
+	parsedEdges := decode(t, data)["edges"].([]any)
+	if len(parsedEdges) != 2 {
+		t.Fatalf("edges = %#v", parsedEdges)
+	}
+	e0 := parsedEdges[0].(map[string]any)
+	e1 := parsedEdges[1].(map[string]any)
+	if e0["id"] == "" || e1["id"] == "" || e0["id"] == e1["id"] || e0["sourceHandle"] != "out" || e1["sourceHandle"] != "out" {
+		t.Fatalf("normalized edges = %#v", parsedEdges)
+	}
+}

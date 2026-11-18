@@ -271,7 +271,7 @@
       "position": { "x": 1080, "y": 658 },
       "data": {
         "name": "direct-out",
-        "protocols": ["trojan", "hysteria2", "anytls", "snell"],
+        "protocols": ["trojan", "hysteria2", "anytls", "snell", "vless", "vmess", "shadowsocks", "tuic"],
         "mode": "urltest"
       }
     },
@@ -281,7 +281,7 @@
       "position": { "x": 1080, "y": 1024 },
       "data": {
         "name": "bad name!",
-        "protocols": ["trojan", "hysteria2", "anytls", "snell"],
+        "protocols": ["trojan", "hysteria2", "anytls", "snell", "vless", "vmess", "shadowsocks", "tuic"],
         "mode": "urltest"
       }
     },
@@ -291,7 +291,7 @@
       "position": { "x": 1080, "y": 1390 },
       "data": {
         "name": "ok-out",
-        "protocols": ["trojan", "hysteria2", "anytls", "snell"],
+        "protocols": ["trojan", "hysteria2", "anytls", "snell", "vless", "vmess", "shadowsocks", "tuic"],
         "mode": "urltest"
       }
     },
@@ -301,7 +301,7 @@
       "position": { "x": 1080, "y": 1756 },
       "data": {
         "name": "ok2-out",
-        "protocols": ["trojan", "hysteria2", "anytls", "snell"],
+        "protocols": ["trojan", "hysteria2", "anytls", "snell", "vless", "vmess", "shadowsocks", "tuic"],
         "mode": "urltest"
       }
     },
@@ -381,7 +381,7 @@
       "data": {
         "group": "bad group!",
         "formats": ["singbox", "clash", "surge"],
-        "protocols": ["trojan", "hysteria2", "anytls", "snell"],
+        "protocols": ["trojan", "hysteria2", "anytls", "snell", "vless", "vmess", "shadowsocks", "tuic"],
         "extra": [
           {
             "name": "dup",
@@ -407,7 +407,7 @@
       "data": {
         "group": "empty",
         "formats": ["singbox", "clash", "surge"],
-        "protocols": ["trojan", "hysteria2", "anytls", "snell"],
+        "protocols": ["trojan", "hysteria2", "anytls", "snell", "vless", "vmess", "shadowsocks", "tuic"],
         "extra": [],
         "dir": "",
         "autoWrite": false

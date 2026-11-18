@@ -1,15 +1,14 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 
 	"golang.org/x/term"
@@ -44,11 +43,12 @@ type backupOptions struct {
 
 // askPassphrase reads the passphrase of an SSH private key from the terminal; tests replace it.
 var askPassphrase = func(keyPath string) ([]byte, error) {
-	if !term.IsTerminal(int(syscall.Stdin)) {
+	stdin := int(os.Stdin.Fd())
+	if !term.IsTerminal(stdin) {
 		return nil, fmt.Errorf("%s is protected by a passphrase; run this in a terminal to type it", keyPath)
 	}
 	fmt.Fprintf(os.Stderr, "Passphrase for %s: ", keyPath)
-	pass, err := term.ReadPassword(int(syscall.Stdin))
+	pass, err := term.ReadPassword(stdin)
 	fmt.Fprintln(os.Stderr)
 	return pass, err
 }
@@ -56,7 +56,7 @@ var askPassphrase = func(keyPath string) ([]byte, error) {
 func parseBackupFlags(name string, args []string) (*backupOptions, error) {
 	o := &backupOptions{}
 	fs := flag.NewFlagSet("backup "+name, flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
+	fs.SetOutput(io.Discard)
 	fs.Usage = func() {}
 	fs.StringVar(&o.recipient, "recipient", "", "")
 	fs.StringVar(&o.identity, "identity", "", "")
@@ -76,7 +76,7 @@ func parseBackupFlags(name string, args []string) (*backupOptions, error) {
 }
 
 // backupCommand is `proxygen backup`: encrypted backups of the configuration files.
-func backupCommand(ctx context.Context, args []string) error {
+func backupCommand(args []string) error {
 	sub := "backup"
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		sub, args = args[0], args[1:]

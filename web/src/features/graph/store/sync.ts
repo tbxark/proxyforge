@@ -160,8 +160,9 @@ export function useSync() {
       const current = await loadFile();
       if (current.kind !== 'unavailable') revision.current = current.revision;
       synced.current = '';
+      if (useGraphStore.getState().nodes.length === 0) emptyOnPurpose.current = true;
       setSync('saved');
-      useGraphStore.setState(state => ({ nodes: [...state.nodes] })); // trigger the save effect
+      await latestPersist.current();
     },
     /** Replace the whole canvas (import, example, clear). Saved by the normal autosave. */
     replaceGraph: (graph: Graph) => {

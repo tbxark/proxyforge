@@ -35,12 +35,17 @@ func (s *Source) Text() string { return *s.text.Load() }
 // Watch re-reads the file every interval until ctx is done. A file that cannot be read, or is empty, keeps the previous
 // text, so a broken upload cannot take the service down. The error is logged once, not on every tick.
 func (s *Source) Watch(ctx context.Context, interval time.Duration) {
-	tick := time.Tick(interval)
+	if interval <= 0 {
+		<-ctx.Done()
+		return
+	}
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-tick:
+		case <-tick.C:
 		}
 		changed, err := s.reload()
 		if err != nil {

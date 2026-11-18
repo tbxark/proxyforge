@@ -7,6 +7,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -25,10 +27,24 @@ func main() {
 }
 
 func run() error {
-	addr := flag.String("addr", "127.0.0.1:8092", "listen address")
-	configs := flag.String("configs", "", "encrypted text written by proxygen bundle pack; reloaded when it changes (default ~/.config/proxygen/bundle.txt)")
-	reload := flag.Duration("reload", 2*time.Second, "how often to check the configs file")
-	flag.Parse()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return runWith(ctx, os.Args[1:], os.Stderr)
+}
+
+func runWith(ctx context.Context, args []string, stderr io.Writer) error {
+	fs := flag.NewFlagSet("bundle-server", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	addr := fs.String("addr", "127.0.0.1:8092", "listen address")
+	configs := fs.String("configs", "", "encrypted text written by proxygen bundle pack; reloaded when it changes (default ~/.config/proxygen/bundle.txt)")
+	reload := fs.Duration("reload", 2*time.Second, "how often to check the configs file")
+	redirect := fs.String("redirect", bundle.DefaultRedirect, "redirect target for unknown or unauthorized requests")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *reload <= 0 {
+		return errors.New("-reload must be greater than 0")
+	}
 
 	// The home directory is only needed for the default; under systemd there is no $HOME, and the unit passes -configs.
 	if *configs == "" {
@@ -42,13 +58,18 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	go src.Watch(ctx, *reload)
+	listener, err := net.Listen("tcp", *addr)
+	if err != nil {
+		return err
+	}
+
+	watchCtx, watchCancel := context.WithCancel(ctx)
+	defer watchCancel()
+	go src.Watch(watchCtx, *reload)
 
 	srv := &http.Server{
-		Addr:              *addr,
-		Handler:           bundle.Handler(src),
+		Addr:              listener.Addr().String(),
+		Handler:           bundle.HandlerWithRedirect(src, *redirect),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {
@@ -57,8 +78,8 @@ func run() error {
 		defer cancel()
 		_ = srv.Shutdown(shutdown)
 	}()
-	fmt.Fprintf(os.Stderr, "serving %s on http://%s\n", *configs, *addr)
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	fmt.Fprintf(stderr, "serving %s on http://%s\n", *configs, listener.Addr().String())
+	if err := srv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil

@@ -45,7 +45,7 @@ func FirewallScript(ports []string, mode FirewallMode, includeUnmanaged bool) st
 		`command -v ufw >/dev/null 2>&1 || { echo "skip: ufw is not installed"; exit 0; }`,
 		`STATUS=$(ufw status 2>&1) || { echo "skip: cannot read ufw status"; exit 0; }`,
 		`echo "$STATUS" | head -1 | grep -qi "^Status: active" || { echo "skip: ufw is not active"; exit 0; }`,
-		`RULES=$(echo "$STATUS" | grep -v "(v6)" | grep " ALLOW ")`,
+		`RULES=$(echo "$STATUS" | grep -v "(v6)" | grep " ALLOW " | grep -Ev " ALLOW (OUT|FWD) ")`,
 		`MANAGED=$(echo "$RULES" | grep "# $TAG\$" | awk '{print $1}' | sort -u)`,
 		`OTHER=$(echo "$RULES" | grep -v "# $TAG\$" | awk '{print $1}' | sort -u)`,
 		`has() { echo "$1" | grep -qx -- "$2"; }`,

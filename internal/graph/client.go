@@ -29,6 +29,7 @@ type ClientNode struct {
 	Method     string `json:"method,omitempty"`
 	SkipVerify bool   `json:"skipVerify"`
 	TFO        bool   `json:"tfo"`
+	Mode       string `json:"mode,omitempty"`
 }
 
 // sortClientNodes puts a client list in the order it is shown: heavier servers first, then by server name, then by node
@@ -44,7 +45,7 @@ func SingboxOutbound(n ClientNode) jsonobj.Obj {
 	tls := jsonobj.O("enabled", true, "server_name", n.SNI, "insecure", n.SkipVerify)
 	switch n.Protocol {
 	case "snell":
-		return jsonobj.O("tag", n.Name, "type", "snell", "server", n.Host, "server_port", n.Port, "psk", n.Password, "version", 6, "mode", "default", "reuse", true, "tcp_fast_open", n.TFO)
+		return jsonobj.O("tag", n.Name, "type", "snell", "server", n.Host, "server_port", n.Port, "psk", n.Password, "version", 6, "mode", cmp.Or(n.Mode, "default"), "reuse", true, "tcp_fast_open", n.TFO)
 	case "shadowsocks":
 		return jsonobj.O("tag", n.Name, "type", "shadowsocks", "server", n.Host, "server_port", n.Port, "method", n.Method, "password", n.Password)
 	case "vless":
@@ -144,7 +145,7 @@ func surgeProxy(n ClientNode) jsonobj.Obj {
 	case "trojan", "anytls", "hysteria2":
 		o = o.Set("block-quic", "on")
 	case "snell":
-		o = o.Set("mode", "default").Set("reuse", true)
+		o = o.Set("mode", cmp.Or(n.Mode, "default")).Set("reuse", true)
 	}
 	if n.Protocol == "trojan" || n.Protocol == "anytls" {
 		o = o.Set("ip-version", "v4-only")
@@ -163,13 +164,44 @@ func surgeVLESS(n ClientNode) string {
 	return n.Name + " = " + strings.Join(parts, ", ")
 }
 
-// SurgeSubscription is the `[Proxy]` section of a Surge profile: the nodes in order, then the raw extra lines. Nodes
-// are converted one at a time so that VLESS lines keep their place.
+// SurgeSubscription is the `[Proxy]` section of a Surge profile: the nodes in order, then the raw extra lines.
 func SurgeSubscription(nodes []ClientNode, extras []ExtraNode) (string, error) {
 	lines := []string{"[Proxy]"}
-	for _, n := range nodes {
+	var batchIdx []int
+	var batchObjs []jsonobj.Obj
+	for i, n := range nodes {
+		if n.Protocol == "vless" {
+			continue
+		}
+		batchIdx = append(batchIdx, i)
+		batchObjs = append(batchObjs, surgeProxy(n))
+	}
+	var convertedByIdx map[int]string
+	if len(batchObjs) > 0 {
+		out, err := convert.Surge(batchObjs)
+		if err != nil {
+			return "", err
+		}
+		batchLines := nonEmptyLines(out)
+		if len(batchLines) == len(batchObjs) {
+			convertedByIdx = make(map[int]string, len(batchObjs))
+			for j, idx := range batchIdx {
+				line := batchLines[j]
+				if nodes[idx].Protocol == "trojan" || nodes[idx].Protocol == "vmess" {
+					// Sub-Store's Surge producer leaves udp-relay off these lines, and Surge then sends UDP without the proxy.
+					line += ",udp-relay=true"
+				}
+				convertedByIdx[idx] = line
+			}
+		}
+	}
+	for i, n := range nodes {
 		if n.Protocol == "vless" {
 			lines = append(lines, surgeVLESS(n))
+			continue
+		}
+		if line, ok := convertedByIdx[i]; ok {
+			lines = append(lines, line)
 			continue
 		}
 		out, err := convert.Surge([]jsonobj.Obj{surgeProxy(n)})
@@ -179,8 +211,8 @@ func SurgeSubscription(nodes []ClientNode, extras []ExtraNode) (string, error) {
 		converted := nonEmptyLines(out)
 		if n.Protocol == "trojan" || n.Protocol == "vmess" {
 			// Sub-Store's Surge producer leaves udp-relay off these lines, and Surge then sends UDP without the proxy.
-			for i := range converted {
-				converted[i] += ",udp-relay=true"
+			for j := range converted {
+				converted[j] += ",udp-relay=true"
 			}
 		}
 		lines = append(lines, converted...)

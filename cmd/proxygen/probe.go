@@ -26,6 +26,9 @@ func probeCommand(ctx context.Context, result *graph.CompileResult, servers []st
 		}
 	}
 	if len(nodes) == 0 {
+		if len(servers) > 0 || len(names) > 0 {
+			return fmt.Errorf("no nodes matched the filter")
+		}
 		fmt.Println("No nodes to probe.")
 		return nil
 	}

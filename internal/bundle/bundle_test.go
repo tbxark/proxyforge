@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -335,5 +336,101 @@ func TestBuildPacksTheFolderWithTheKeysOfKeyJson(t *testing.T) {
 	again, err := Build(dir, keyPath, out)
 	if err != nil || again.KeyCreated || again.Key.AuthToken != built.Key.AuthToken {
 		t.Fatalf("the second run must reuse key.json: %+v, %v", again, err)
+	}
+	text2, _ := os.ReadFile(out)
+	if built.Text != string(text) || again.Text != string(text2) {
+		t.Fatalf("Built.Text mismatch: len=%d/%d", len(built.Text), len(again.Text))
+	}
+	keyData, err := os.ReadFile(keyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(string(keyData), "\n") || strings.HasSuffix(string(keyData), "\n\n") {
+		t.Fatalf("key.json must end with a single newline, got %q", keyData)
+	}
+}
+
+func TestFilesSkipsHiddenEntries(t *testing.T) {
+	dir := writeTree(t, map[string]string{
+		".DS_Store":        "junk",
+		".env":             "SECRET=1",
+		".git/config":      "[core]",
+		"sub/.hidden":      "hidden",
+		"server/a/ok.json": "{}",
+	})
+	got, err := Files(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"server/a/ok.json"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Files = %v, want %v", got, want)
+	}
+}
+
+func TestSpecificForSkipsEmptyTokens(t *testing.T) {
+	key := Key{
+		AuthToken: "auth",
+		SpecificToken: map[string]string{
+			"server/":        "tok",
+			"server/us/":     "",
+			"client/":        "",
+			"":               "ignored",
+		},
+	}
+	if tok, ok := key.specificFor("server/us/a.json"); !ok || tok != "tok" {
+		t.Fatalf("specificFor(server/us/a.json) = %q, %v; want tok, true", tok, ok)
+	}
+	if tok, ok := key.specificFor("client/a.yaml"); ok || tok != "" {
+		t.Fatalf("specificFor(client/a.yaml) = %q, %v; want empty, false", tok, ok)
+	}
+	dir := writeTree(t, map[string]string{"server/x": "1", "client/x": "2"})
+	missing, err := MissingTokens(key, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(missing, []string{"client"}) {
+		t.Fatalf("MissingTokens = %v, want [client]", missing)
+	}
+}
+
+func TestWatchNonPositiveIntervalStopsOnCancel(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bundle.txt")
+	if err := os.WriteFile(path, []byte("abc"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	src, err := OpenSource(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		src.Watch(ctx, 0)
+	}()
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("Watch did not return after context cancellation")
+	}
+}
+
+func TestHandlerWithRedirect(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bundle.txt")
+	if err := os.WriteFile(path, []byte("abc"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	src, err := OpenSource(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := HandlerWithRedirect(src, "https://example.com/nope")
+	req := httptest.NewRequest(http.MethodGet, "/unknown", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "https://example.com/nope" {
+		t.Fatalf("got %d location=%q", rec.Code, rec.Header().Get("Location"))
 	}
 }

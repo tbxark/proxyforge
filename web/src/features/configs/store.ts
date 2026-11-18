@@ -39,6 +39,8 @@ interface ConfigsState {
   write: () => Promise<void>;
 
   setDir: (dir: string) => void;
+  importSet: (set: ConfigSet) => void;
+  clear: () => void;
   onNodesChange: (changes: NodeChange<CanvasNode>[]) => void;
   onEdgesChange: (changes: EdgeChange[]) => void;
   onConnect: (connection: Connection) => void;
@@ -94,6 +96,9 @@ function acceptable(state: ConfigsState, c: { source: string; target: string; ta
   return !state.edges.some(e => e.id !== ignoreEdgeId && e.target === c.target && e.targetHandle === c.targetHandle);
 }
 
+let allowEmptySave = false;
+let inflightSave: Promise<boolean> | null = null;
+
 export const useConfigsStore = create<ConfigsState>((set, get) => {
   /** Applies a template change and keeps the wires into its slots in step: renamed slots keep their wires, removed ones lose them. */
   const withTemplates = (change: (templates: Template[]) => Template[], renames: Record<string, Record<string, string | null>> = {}) => {
@@ -133,30 +138,47 @@ export const useConfigsStore = create<ConfigsState>((set, get) => {
       const result = await loadConfigs();
       if (result.kind === 'unavailable') return set({ status: 'offline' });
       if (result.kind === 'invalid') return set({ status: 'invalid', path: result.path, revision: result.revision, error: result.error });
+      allowEmptySave = false;
       const state = { dir: result.set.dir, templates: result.set.templates, ...fromFile(result.set) };
       set(s => ({ ...state, status: 'ready', path: result.path, revision: result.revision, error: '', conflict: false, saveError: '', saved: snapshot(state), loadId: s.loadId + 1 }));
     },
 
     save: async (force = false) => {
+      while (inflightSave) {
+        const prev = await inflightSave;
+        if (!force && !prev) return false;
+      }
       const state = get();
       if (state.status !== 'ready') return false;
-      set({ saving: true });
-      // `force` is "overwrite what is on disk": take its current revision first.
-      let base = state.revision;
-      if (force) {
-        const current = await loadConfigs();
-        if (current.kind !== 'unavailable') base = current.revision;
-      }
+      if (!force && state.conflict) return false;
       const text = snapshot(state);
-      const result = await saveConfigs(JSON.parse(text) as ConfigSet, base);
-      set({ saving: false });
-      if (result.kind === 'saved') {
-        set({ revision: result.revision, saved: text, conflict: false, saveError: '' });
-        return true;
-      }
-      if (result.kind === 'conflict') set({ conflict: true });
-      else set({ saveError: result.error });
-      return false;
+      if (!force && text === state.saved) return true;
+      const run = (async () => {
+        set({ saving: true });
+        try {
+          // `force` is "overwrite what is on disk": take its current revision first.
+          let base = get().revision;
+          if (force) {
+            const current = await loadConfigs();
+            if (current.kind !== 'unavailable') base = current.revision;
+          }
+          const allowEmpty = force || allowEmptySave;
+          const result = await saveConfigs(JSON.parse(text) as ConfigSet, base, allowEmpty);
+          if (result.kind === 'saved') {
+            allowEmptySave = false;
+            set({ revision: result.revision, saved: text, conflict: false, saveError: '' });
+            return true;
+          }
+          if (result.kind === 'conflict') set({ conflict: true });
+          else set({ saveError: result.error });
+          return false;
+        } finally {
+          inflightSave = null;
+          set({ saving: false });
+        }
+      })();
+      inflightSave = run;
+      return run;
     },
 
     refresh: async (refresh = false) => {
@@ -185,7 +207,20 @@ export const useConfigsStore = create<ConfigsState>((set, get) => {
     },
 
     setDir: dir => set({ dir }),
-    onNodesChange: changes => set(s => ({ nodes: applyNodeChanges(changes, s.nodes) })),
+    importSet: (loaded) => {
+      allowEmptySave = loaded.templates.length === 0 && loaded.nodes.length === 0;
+      const next = { dir: loaded.dir ?? '', templates: loaded.templates, ...fromFile(loaded) };
+      set(s => ({ ...next, editingTemplate: '', preview: null, loadId: s.loadId + 1 }));
+    },
+    clear: () => {
+      allowEmptySave = true;
+      set(s => ({ dir: '', templates: [], nodes: [], edges: [], editingTemplate: '', preview: null, loadId: s.loadId + 1 }));
+    },
+    onNodesChange: changes => set((s) => {
+      const nodes = applyNodeChanges(changes, s.nodes);
+      if (changes.some(c => c.type === 'remove') && nodes.length === 0 && s.templates.length === 0) allowEmptySave = true;
+      return { nodes };
+    }),
     onEdgesChange: changes => set(s => ({ edges: applyEdgeChanges(changes, s.edges) })),
     onConnect: (connection) => {
       if (!acceptable(get(), connection)) return;
@@ -196,12 +231,16 @@ export const useConfigsStore = create<ConfigsState>((set, get) => {
     addNode: (kind, position) => set(s => ({ nodes: [...s.nodes.map(n => ({ ...n, selected: false })), { id: newId(kind), type: kind, position, data: defaultData(kind) as unknown as Record<string, unknown>, selected: true }] })),
     updateData: (id, patch) => set((s) => {
       const nodes = s.nodes.map(n => (n.id === id ? { ...n, data: { ...n.data, ...patch } } : n));
-      if (!('format' in patch)) return { nodes };
+      if (!('format' in patch) && !('template' in patch)) return { nodes };
       const next = { ...s, nodes };
-      // A link's format is part of what a slot accepts, so a change drops wires the slot no longer takes.
-      return { nodes, edges: s.edges.filter(e => e.source !== id || acceptable(next, e, e.id)) };
+      // A link's format or a config's template determines what wires its slots accept, so a change drops incompatible wires.
+      return { nodes, edges: s.edges.filter(e => (e.source !== id && e.target !== id) || acceptable(next, e, e.id)) };
     }),
-    removeNode: id => set(s => ({ nodes: s.nodes.filter(n => n.id !== id), edges: s.edges.filter(e => e.source !== id && e.target !== id) })),
+    removeNode: id => set((s) => {
+      const nodes = s.nodes.filter(n => n.id !== id);
+      if (nodes.length === 0 && s.templates.length === 0) allowEmptySave = true;
+      return { nodes, edges: s.edges.filter(e => e.source !== id && e.target !== id) };
+    }),
 
     editTemplate: name => set({ editingTemplate: name }),
     newTemplateFor: (nodeId) => {
@@ -220,16 +259,22 @@ export const useConfigsStore = create<ConfigsState>((set, get) => {
       set({ editingTemplate: '' });
       withTemplates(templates => templates.filter(t => t.name !== name));
       // The configs that used it keep their node (and name) but lose their wires: they say "choose a template".
-      set(s => ({
-        nodes: s.nodes.map(n => (n.type === 'config' && (n.data as unknown as ConfigData).template === name ? { ...n, data: { ...n.data, template: '' } } : n)),
-        edges: s.edges.filter(e => s.nodes.find(n => n.id === e.target && n.type === 'config' && (n.data as unknown as ConfigData).template === name) === undefined),
-      }));
+      set((s) => {
+        if (s.templates.length === 0 && s.nodes.length === 0) allowEmptySave = true;
+        return {
+          nodes: s.nodes.map(n => (n.type === 'config' && (n.data as unknown as ConfigData).template === name ? { ...n, data: { ...n.data, template: '' } } : n)),
+          edges: s.edges.filter(e => s.nodes.find(n => n.id === e.target && n.type === 'config' && (n.data as unknown as ConfigData).template === name) === undefined),
+        };
+      });
     },
     addSlot: template => withTemplates(templates => templates.map(t => (t.name === template ? { ...t, slots: [...t.slots, newSlot(t.slots)] } : t))),
     updateSlot: (template, slot, patch) => {
+      const current = get().templates.find(t => t.name === template)?.slots.find(sl => sl.name === slot);
+      if (!current) return;
+      if ((Object.keys(patch) as Array<keyof Slot>).every(k => current[k] === patch[k])) return;
       const renames = patch.name !== undefined && patch.name !== slot ? { [template]: { [slot]: patch.name } } : {};
-      // A different kind cannot take the wire it had.
-      const lost = patch.kind !== undefined || patch.format !== undefined ? { [template]: { [slot]: null } } : {};
+      // Only a kind or format change breaks existing wires into this slot.
+      const lost = (patch.kind !== undefined && patch.kind !== current.kind) || (patch.format !== undefined && patch.format !== current.format) ? { [template]: { [slot]: null } } : {};
       withTemplates(templates => templates.map(t => (t.name === template ? { ...t, slots: t.slots.map(s => (s.name === slot ? { ...s, ...patch } : s)) } : t)), { ...renames, ...lost });
     },
     removeSlot: (template, slot) => withTemplates(templates => templates.map(t => (t.name === template ? { ...t, slots: t.slots.filter(s => s.name !== slot) } : t)), { [template]: { [slot]: null } }),

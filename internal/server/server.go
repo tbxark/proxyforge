@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/tbxark/proxy/internal/graph"
@@ -56,6 +57,7 @@ func DefaultDeps() ops.Deps {
 
 type server struct {
 	Options
+	mu sync.Mutex
 }
 
 // New returns the handler for /api/ and the UI.
@@ -76,7 +78,7 @@ func New(o Options) http.Handler {
 	if o.Fetcher == nil {
 		o.Fetcher = &ops.Fetcher{Dir: store.CacheDir(home)}
 	}
-	s := &server{o}
+	s := &server{Options: o}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/state", s.getState)
 	mux.HandleFunc("PUT /api/state", s.putState)
@@ -89,6 +91,7 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /api/secret", s.secret)
 	mux.HandleFunc("GET /api/configs", s.getConfigs)
 	mux.HandleFunc("PUT /api/configs", s.putConfigs)
+	mux.HandleFunc("POST /api/configs/parse", s.parseConfigs)
 	mux.HandleFunc("POST /api/configs/compile", s.compileConfigs)
 	mux.HandleFunc("POST /api/configs/preview", s.previewTemplate)
 	mux.HandleFunc("POST /api/configs/write", s.writeConfigs)
@@ -180,22 +183,27 @@ func (s *server) putState(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
+	s.mu.Lock()
 	if current := store.Revision(s.StatePath); req.BaseRevision != current {
+		s.mu.Unlock()
 		send(w, http.StatusConflict, map[string]any{"error": "the file changed on disk", "revision": current})
 		return
 	}
 	g, err := graph.ParseGraph(req.State)
 	if err != nil {
+		s.mu.Unlock()
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
 	// The file holds the user's whole configuration, so an accident (a page that lost its state) must not be able to
 	// replace it with nothing.
 	if current, err := store.ReadOrEmpty(s.StatePath); err == nil && len(g.Nodes) == 0 && len(current.Nodes) > 0 && !req.AllowEmpty {
+		s.mu.Unlock()
 		send(w, http.StatusUnprocessableEntity, map[string]any{"error": "refusing to replace a graph that has nodes with an empty one (use \"clear canvas\" to do that on purpose)"})
 		return
 	}
 	if err := store.Write(s.StatePath, g); err != nil {
+		s.mu.Unlock()
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -206,6 +214,7 @@ func (s *server) putState(w http.ResponseWriter, r *http.Request) {
 	} else if len(written) > 0 {
 		reply["written"] = written
 	}
+	s.mu.Unlock()
 	send(w, http.StatusOK, reply)
 }
 

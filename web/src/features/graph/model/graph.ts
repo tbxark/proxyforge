@@ -6,8 +6,8 @@ export type NodeKind = 'proxy' | 'server' | 'direct' | 'warp' | 'relay' | 'deplo
 export const CLIENT_PROTOCOLS = ['trojan', 'hysteria2', 'anytls', 'snell', 'vless', 'vmess', 'shadowsocks', 'tuic'] as const;
 export type ClientProtocol = (typeof CLIENT_PROTOCOLS)[number];
 
-/** What a new subscription or exit group starts with: the protocols every client format carries. */
-export const DEFAULT_CLIENT_PROTOCOLS: readonly ClientProtocol[] = ['trojan', 'hysteria2', 'anytls', 'snell'];
+/** What a new subscription or exit group starts with: all client protocols by default. */
+export const DEFAULT_CLIENT_PROTOCOLS: readonly ClientProtocol[] = CLIENT_PROTOCOLS;
 
 export type ProxyProtocol = ClientProtocol | 'mixed' | 'socks';
 

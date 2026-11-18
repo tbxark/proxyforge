@@ -839,3 +839,139 @@ func TestWiresNamingAnUnknownConnectionPointAreReported(t *testing.T) {
 		t.Errorf("the valid wire was flagged: %v", r.Issues)
 	}
 }
+
+func TestSnellModePropagationAndValidation(t *testing.T) {
+	b := &Builder{}
+	s := srv(b, "US", "us.example.com", func(sd *ServerData) { sd.IP = "1.1.1.1" })
+	hk := srv(b, "HK", "hk.example.com", func(sd *ServerData) { sd.IP = "2.2.2.2" })
+	relay := b.Add(KindRelay, func(d any) { d.(*RelayData).Name = "us-out" })
+	sn := prx(b, "snell", "0123456789abcdef", "8300", func(p *ProxyData) {
+		p.Options = jsonobj.O("mode", "unshaped")
+	})
+	tp := prx(b, "trojan", "secret", "8443")
+	sub := b.Add(KindSubscription, func(d any) {
+		sd := d.(*SubscriptionData)
+		sd.Formats = []string{"singbox", "clash", "surge"}
+	})
+	b.Link(sn, "deploy", s, "in")
+	b.Link(relay, "members", s, "member")
+	b.Link(tp, "deploy", hk, "in").Link(tp, "egress", relay, "in")
+	b.Link(s, "nodes", sub, "in")
+	r := Compile(b.Graph())
+	if len(errorsOf(r)) != 0 {
+		t.Fatalf("unexpected errors: %v", r.Issues)
+	}
+	if len(r.Nodes) != 1 || r.Nodes[0].Mode != "unshaped" {
+		t.Fatalf("r.Nodes = %+v", r.Nodes)
+	}
+	if inMode := singbox(t, r, "us").Inbounds[0]["mode"]; inMode != "unshaped" {
+		t.Errorf("inbound mode = %v, want unshaped", inMode)
+	}
+	if !strings.Contains(file(t, r, "server/hk/sing-box/config.json"), `"mode": "unshaped"`) {
+		t.Error("relay memberOutbound did not inherit snell mode")
+	}
+	if !strings.Contains(file(t, r, "client/sing-box/selfhost.json"), `"mode": "unshaped"`) {
+		t.Error("client sing-box outbound did not inherit snell mode")
+	}
+
+	bBad := &Builder{}
+	sb := srv(bBad, "US", "us.example.com")
+	badSn := prx(bBad, "snell", "0123456789abcdef", "8300", func(p *ProxyData) {
+		p.Options = jsonobj.O("mode", "bogus")
+	})
+	bBad.Link(badSn, "deploy", sb, "in")
+	if rBad := Compile(bBad.Graph()); !hasIssue(rBad, "error", "mode must be one of") {
+		t.Errorf("expected invalid snell mode error, got %v", rBad.Issues)
+	}
+}
+
+func TestExtraNodeValidationAndParseGraphDataMustBeObject(t *testing.T) {
+	b := &Builder{}
+	s := srv(b, "US", "us.example.com")
+	sub := b.Add(KindSubscription, func(d any) {
+		d.(*SubscriptionData).Extra = []ExtraNode{
+			{Name: ""},
+			{Name: "custom"},
+			{Name: "custom"},
+		}
+	})
+	b.Link(s, "nodes", sub, "in")
+	r := Compile(b.Graph())
+	if !hasIssue(r, "error", "has no name") {
+		t.Errorf("missing empty extra node error: %v", r.Issues)
+	}
+	if !hasIssue(r, "error", `Node name "custom" is used twice`) {
+		t.Errorf("missing duplicate extra node error: %v", r.Issues)
+	}
+
+	if _, err := ParseGraph([]byte(`{"version":2,"nodes":[{"id":"n1","type":"server","data":[1,2]}],"edges":[]}`)); err == nil || !strings.Contains(err.Error(), "JSON object") {
+		t.Errorf("ParseGraph should reject non-object node data, got %v", err)
+	}
+	if _, err := ParseGraph([]byte(`{"version":2,"nodes":[{"id":"n1","type":"server","data":null}],"edges":[]}`)); err != nil {
+		t.Errorf("ParseGraph should accept null node data, got %v", err)
+	}
+}
+
+func TestCanConnectAndAdditionalResolveValidations(t *testing.T) {
+	b := &Builder{}
+	s := srv(b, "东京", "jp.example.com", func(sd *ServerData) {
+		sd.IP = "not-an-ip"
+		sd.SingboxPath = "/etc/sing-box/"
+		sd.Domain = "*.jp.example.com"
+		sd.HostRule = "{unknown}"
+	})
+	s2 := srv(b, "US", "us.example.com", func(sd *ServerData) {
+		sd.Domain = "*.us.example.com"
+		sd.HostRule = strings.Repeat("a", 60) + "-{port}"
+	})
+	badP := prx(b, "bogus", "pw", "443")
+	badFmtP := prx(b, "trojan", "pw", "8443", func(p *ProxyData) {
+		p.Formats = []string{"toml"}
+		p.Dir = "bad\ndir"
+	})
+	relay := b.Add(KindRelay, func(d any) {
+		rd := d.(*RelayData)
+		rd.Mode = "invalid"
+		rd.Protocols = []string{"trojan", "unknownproto"}
+	})
+	sp := b.Add(KindSplit, nil)
+	sub := b.Add(KindSubscription, func(d any) {
+		sd := d.(*SubscriptionData)
+		sd.Formats = []string{"yamlz"}
+		sd.Protocols = []string{"nope"}
+	})
+	b.Link(badP, "deploy", s, "in")
+	b.Link(badFmtP, "deploy", s2, "in")
+	b.Link(badFmtP, "deploy", relay, "in")       // incompatible: deploy -> relay.in
+	b.Link(sp, "direct", badFmtP, "deploy")      // handle invalid & incompatible
+	b.Link(sp, "direct", relay, "in")            // valid handle names, incompatible node types
+	b.Link(s2, "nodes", sub, "in")
+
+	r := Compile(b.Graph())
+	for _, want := range []string{
+		"needs at least one ASCII letter or digit",
+		`"not-an-ip" is not a valid IP address`,
+		"singboxPath must be a file path, not a directory",
+		`Host rule "{unknown}"`,
+		strings.Repeat("a", 60),
+		`Unknown protocol "bogus"`,
+		`unknown output format "toml"`,
+		"output directory contains invalid characters",
+		`Relay mode "invalid"`,
+		`Unknown protocol "unknownproto"`,
+		`Unknown output format "yamlz"`,
+		`Unknown protocol "nope"`,
+	} {
+		if !hasIssue(r, "error", want) {
+			t.Errorf("missing error containing %q; got %+v", want, r.Issues)
+		}
+	}
+	for _, want := range []string{
+		"cannot be connected; it is ignored",
+		"Connect one of the exits to a subscription",
+	} {
+		if !hasIssue(r, "warning", want) {
+			t.Errorf("missing warning containing %q; got %+v", want, r.Issues)
+		}
+	}
+}

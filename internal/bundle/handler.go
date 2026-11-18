@@ -15,14 +15,26 @@ const DefaultRedirect = "https://tbxark.com/"
 // once; the outer layer is decrypted only when the text changes (see unpacker), since key derivation is deliberately
 // slow. Anything else, including a wrong token, redirects to DefaultRedirect.
 func Handler(src *Source) http.Handler {
+	return HandlerWithRedirect(src, DefaultRedirect)
+}
+
+// HandlerWithRedirect behaves like Handler, sending unrecognized or unauthorized requests to redirectURL
+// (defaulting to DefaultRedirect when empty).
+func HandlerWithRedirect(src *Source, redirectURL string) http.Handler {
+	if redirectURL == "" {
+		redirectURL = DefaultRedirect
+	}
 	mux := http.NewServeMux()
 	unpack := &unpacker{}
+	redirectFn := func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, redirectURL, http.StatusFound)
+	}
 	mux.HandleFunc("GET /{auth}/{key...}", func(w http.ResponseWriter, r *http.Request) {
-		serveFile(w, r, src.Text(), unpack)
+		serveFile(w, r, src.Text(), unpack, redirectFn)
 	})
 	// Without this, ServeMux would answer /{auth} with a 307 to /{auth}/ before the redirect.
-	mux.HandleFunc("/{auth}", redirect)
-	mux.HandleFunc("/", redirect)
+	mux.HandleFunc("/{auth}", redirectFn)
+	mux.HandleFunc("/", redirectFn)
 	return mux
 }
 
@@ -52,7 +64,7 @@ func (u *unpacker) entries(text, auth string) (map[string]string, error) {
 	return entries, nil
 }
 
-func serveFile(w http.ResponseWriter, r *http.Request, encrypted string, unpack *unpacker) {
+func serveFile(w http.ResponseWriter, r *http.Request, encrypted string, unpack *unpacker, redirect http.HandlerFunc) {
 	auth, key := r.PathValue("auth"), r.PathValue("key")
 	if auth == "" || key == "" || encrypted == "" {
 		redirect(w, r)
@@ -76,8 +88,4 @@ func serveFile(w http.ResponseWriter, r *http.Request, encrypted string, unpack 
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, _ = io.WriteString(w, data)
-}
-
-func redirect(w http.ResponseWriter, r *http.Request) {
-	http.Redirect(w, r, DefaultRedirect, http.StatusFound)
 }

@@ -162,3 +162,51 @@ func TestPathsAreQuotedSoOddCharactersCannotBreakOut(t *testing.T) {
 		t.Errorf("content = %q", got)
 	}
 }
+
+func TestRestorePreviousAndRollbackTargetReportStepFailedOnTransportError(t *testing.T) {
+	transportErr := errors.New("ssh connection lost")
+	target := deploy.DeployTarget{Label: "sing-box", RemotePath: "/etc/sing-box/config.json", Container: "sing-box"}
+
+	t.Run("restorePrevious rollback remote error", func(t *testing.T) {
+		var statuses []string
+		o := DeployOptions{Report: func(step string, status StepStatus, detail, _ string) {
+			statuses = append(statuses, step+":"+string(status)+":"+detail)
+		}}
+		remote := func(_ context.Context, script, _ string) (Result, error) {
+			if strings.Contains(script, "sleep ") {
+				return Result{Code: 1}, nil // health fails -> triggers restorePrevious
+			}
+			if strings.Contains(script, "no backup at ") {
+				return Result{}, transportErr // RollbackScript remote() fails
+			}
+			return Result{Code: 0}, nil
+		}
+		err := DeployTarget(context.Background(), remote, target, o)
+		if !errors.Is(err, transportErr) {
+			t.Fatalf("got %v, want %v", err, transportErr)
+		}
+		if !strings.Contains(strings.Join(statuses, "\n"), "rollback:failed:ssh connection lost") {
+			t.Fatalf("expected rollback:failed report, got %v", statuses)
+		}
+	})
+
+	t.Run("RollbackTarget health remote error", func(t *testing.T) {
+		var statuses []string
+		o := DeployOptions{Report: func(step string, status StepStatus, detail, _ string) {
+			statuses = append(statuses, step+":"+string(status)+":"+detail)
+		}}
+		remote := func(_ context.Context, script, _ string) (Result, error) {
+			if strings.Contains(script, "sleep ") {
+				return Result{}, transportErr
+			}
+			return Result{Code: 0}, nil
+		}
+		err := RollbackTarget(context.Background(), remote, target, o)
+		if !errors.Is(err, transportErr) {
+			t.Fatalf("got %v, want %v", err, transportErr)
+		}
+		if !strings.Contains(strings.Join(statuses, "\n"), "health:failed:ssh connection lost") {
+			t.Fatalf("expected health:failed report, got %v", statuses)
+		}
+	})
+}

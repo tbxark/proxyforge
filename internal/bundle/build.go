@@ -9,6 +9,8 @@ type Built struct {
 	Missing []string
 	// Files are the packed files, as slash-separated paths relative to the folder.
 	Files []string
+	// Text is the encrypted bundle content written to out.
+	Text string
 }
 
 // Build encrypts the folder in into the text file out, with the keys of keyPath (created from the folder when missing).
@@ -28,5 +30,5 @@ func Build(in, keyPath, out string) (*Built, error) {
 	if err := WriteText(out, text); err != nil {
 		return nil, err
 	}
-	return &Built{Key: key, KeyCreated: created, Missing: missing, Files: files}, nil
+	return &Built{Key: key, KeyCreated: created, Missing: missing, Files: files, Text: text}, nil
 }

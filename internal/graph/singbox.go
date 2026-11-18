@@ -74,7 +74,7 @@ func memberOutbound(tag string, member *DeployedProxy, endpoint *Endpoint) jsono
 		host = server.Data.Domain
 	}
 	if data.Protocol == "snell" {
-		return jsonobj.O("type", "snell", "tag", tag, "server", host, "server_port", endpoint.Port, "version", 6, "psk", data.Password, "mode", "default")
+		return jsonobj.O("type", "snell", "tag", tag, "server", host, "server_port", endpoint.Port, "version", 6, "psk", data.Password, "mode", snellMode(data))
 	}
 	tls := jsonobj.O("enabled", true, "server_name", endpoint.SNI, "insecure", server.Data.SkipVerify)
 	switch data.Protocol {

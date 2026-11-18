@@ -51,7 +51,7 @@ func SwapScript(t DeployTarget) string {
 		fmt.Sprintf("if [ -f %s ]; then cp -p %s \"$backup\"; fi", current, current),
 		fmt.Sprintf("mv -f %s %s", Shq(NewPath(t.RemotePath)), current),
 		// A failed restart has already replaced the live file. Put the backup back before the script exits.
-		fmt.Sprintf("docker restart %s >/dev/null || { cp -p \"$backup\" %s; docker restart %s >/dev/null || true; exit 1; }", Shq(t.Container), current, Shq(t.Container)),
+		fmt.Sprintf("docker restart %s >/dev/null || { if [ -f \"$backup\" ]; then cp -p \"$backup\" %s; docker restart %s >/dev/null || true; fi; exit 1; }", Shq(t.Container), current, Shq(t.Container)),
 	)
 }
 
@@ -67,7 +67,7 @@ func HealthScript(t DeployTarget, settleSeconds, observeSeconds float64) string 
 		fmt.Sprintf("sleep %s", jsonobj.Number(observeSeconds)),
 		"s2=$(status); t2=$(started)",
 		`if [ "$s1" = running ] && [ "$s2" = running ] && [ "$t1" = "$t2" ]; then echo running; exit 0; fi`,
-		fmt.Sprintf(`echo "container %s is not healthy: $s1 -> $s2" >&2`, t.Container),
+		fmt.Sprintf(`printf 'container %%s is not healthy: %%s -> %%s\n' %s "$s1" "$s2" >&2`, container),
 		fmt.Sprintf("docker logs --tail 30 %s >&2 2>&1 || true", container),
 		"exit 1",
 	)

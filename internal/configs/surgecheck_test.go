@@ -20,8 +20,9 @@ Both = select, Proxy, Best, include-all-proxies=0, hidden=1
 RULE-SET,https://example.com/a.list,Proxy,extended-matching
 DOMAIN-SET,https://example.com/b.list,REJECT
 AND,((DOMAIN-SUFFIX,a.com),(DEST-PORT,443)),Best
-IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
+IP-CIDR,10.0.0.0/8,DIRECT,no-resolve,dns-failed
 GEOIP,CN,Both
+RULE-SET,https://example.com/c.list,HYBRID,update-interval=3600
 FINAL,Proxy
 `
 	if err := checkSurge(good); err != nil {

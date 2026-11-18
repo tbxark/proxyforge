@@ -30,10 +30,10 @@ const (
 var allKinds = []Kind{KindProxy, KindServer, KindDirect, KindWarp, KindRelay, KindDeployHub, KindExitHub, KindSplit, KindFrame, KindSubscription}
 
 // clientProtocols are the protocols a server can run for clients; defaultProtocols are the ones a new subscription or
-// exit group starts with (the protocols every client format carries).
+// exit group starts with.
 var (
 	clientProtocols  = []string{"trojan", "hysteria2", "anytls", "snell", "vless", "vmess", "shadowsocks", "tuic"}
-	defaultProtocols = []string{"trojan", "hysteria2", "anytls", "snell"}
+	defaultProtocols = clientProtocols
 )
 
 type ProxyData struct {
@@ -271,7 +271,10 @@ func ParseGraph(data []byte) (*Graph, error) {
 		if err := json.Unmarshal(raw.Nodes[i], &withData); err != nil {
 			return nil, err
 		}
-		if len(withData.Data) > 0 && withData.Data[0] == '{' {
+		if rawData := strings.TrimSpace(string(withData.Data)); rawData != "" && rawData != "null" {
+			if rawData[0] != '{' {
+				return nil, fmt.Errorf("nodes[%d] (%s): data must be a JSON object", i, id)
+			}
 			if err := json.Unmarshal(withData.Data, node.Data); err != nil {
 				return nil, fmt.Errorf("nodes[%d] (%s): %v", i, id, err)
 			}

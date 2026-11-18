@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tbxark/proxy/internal/configs"
 	"github.com/tbxark/proxy/internal/graph"
 )
 
@@ -144,5 +145,42 @@ func TestWriteOutputsRefusesTwoNodesWritingDifferentContentToOneFile(t *testing.
 	r.Writes[1].Source = "server/a/sing-box/config.json" // same content twice is fine
 	if w, err := WriteOutputs(r, out, nil); err != nil || len(w) != 1 {
 		t.Errorf("w = %v, %v", w, err)
+	}
+}
+
+func TestWriteFunctionsRejectPathTraversal(t *testing.T) {
+	badPaths := []string{
+		"",
+		".",
+		"..",
+		"../escape.txt",
+		"sub/../../escape.txt",
+		"/abs/path.txt",
+		"dir/",
+		`bad\name.txt`,
+	}
+	for _, p := range badPaths {
+		dir := t.TempDir()
+		if _, err := WriteFiles([]graph.GeneratedFile{{Path: "ok.txt", Content: "hi"}, {Path: p, Content: "x"}}, dir); err == nil {
+			t.Errorf("WriteFiles(%q) unexpectedly succeeded", p)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "ok.txt")); err == nil {
+			t.Errorf("WriteFiles(%q) wrote ok.txt before rejecting bad path", p)
+		}
+
+		res := &graph.CompileResult{
+			Files:  []graph.GeneratedFile{{Path: "src", Content: "x"}},
+			Writes: []graph.FileWrite{{NodeID: "n1", Dir: dir, Name: p, Source: "src"}},
+		}
+		if _, err := WriteOutputs(res, dir, nil); err == nil {
+			t.Errorf("WriteOutputs(%q) unexpectedly succeeded", p)
+		}
+
+		if _, err := WriteConfigOutputs([]configs.ConfigOutput{{Name: "ok", Path: "ok.conf", Content: "ok"}, {Name: "bad", Path: p, Content: "x"}}, dir); err == nil {
+			t.Errorf("WriteConfigOutputs(%q) unexpectedly succeeded", p)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "ok.conf")); err == nil {
+			t.Errorf("WriteConfigOutputs(%q) wrote ok.conf before rejecting bad path", p)
+		}
 	}
 }

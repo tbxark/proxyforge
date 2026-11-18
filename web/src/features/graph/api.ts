@@ -1,6 +1,6 @@
 import type { Graph } from '@/features/graph/model/index.ts';
 import type { CompileResult } from '@/features/graph/model/index.ts';
-import { loadDocument, post, saveDocument } from '@/shared/api/client.ts';
+import { loadDocument, post, readJson, saveDocument } from '@/shared/api/client.ts';
 
 /** Client for the graph side of the proxygen backend: the graph file in ~/.config/proxygen, compilation and writing files. */
 export type FileLoad =
@@ -41,21 +41,24 @@ export const generateFiles = (graph: Graph, dir: string) => post<{ dir: string; 
 /** Writes the files of the given output nodes (all with a directory when none are named) for the graph being edited. */
 export async function writeFiles(graph: Graph, nodeIds: string[]): Promise<WriteOutcome> {
   const response = await fetch('/api/write', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ graph, nodeIds }) });
-  const body = await response.json() as WriteOutcome & { error?: string; issues?: Array<{ message: string }> };
-  if (!response.ok) throw new Error([body.error ?? `HTTP ${response.status}`, ...(body.issues ?? []).map(i => i.message)].join(': '));
+  const body = await readJson<WriteOutcome & { error?: string; issues?: Array<{ message: string }> }>(response);
+  if (!response.ok) throw new Error([body?.error ?? `HTTP ${response.status}`, ...(body?.issues ?? []).map(i => i.message)].join(': '));
+  if (!body) throw new Error('Invalid JSON response');
   return body;
 }
 
 /** A random credential from the backend: a UUID (`uuid`), or a key for a shadowsocks cipher (the cipher's name). */
 export async function secret(kind: string): Promise<string> {
   const response = await fetch(`/api/secret?kind=${encodeURIComponent(kind)}`);
-  const body = await response.json() as { value?: string; error?: string };
-  if (!response.ok || body.value === undefined) throw new Error(body.error ?? `HTTP ${response.status}`);
+  const body = await readJson<{ value?: string; error?: string }>(response);
+  if (!response.ok || body?.value === undefined) throw new Error(body?.error ?? `HTTP ${response.status}`);
   return body.value;
 }
 
 export async function fetchSample(): Promise<Graph> {
   const response = await fetch('/api/sample');
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return await response.json() as Graph;
+  const data = await readJson<Graph>(response);
+  if (!data) throw new Error('Invalid JSON response');
+  return data;
 }

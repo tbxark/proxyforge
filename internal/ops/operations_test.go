@@ -337,3 +337,97 @@ func TestPushFileReplacesTheFileAndKeepsItReadable(t *testing.T) {
 		t.Errorf("a failed push touched the existing file: %v", err)
 	}
 }
+
+func TestDeployStillProbesAndReportsPartialFirewallChangesWhenPruneFails(t *testing.T) {
+	h := newFakeHost(t)
+	result := buildResult(t, h, "pw")
+	probed := false
+	deps := testDeps(h, func(ctx context.Context, nodes []graph.ClientNode) ([]probe.Result, error) {
+		probed = true
+		return okProbe(ctx, nodes)
+	})
+	origRemote := deps.RemoteFor
+	deps.RemoteFor = func(ssh string) Remote {
+		base := origRemote(ssh)
+		return func(ctx context.Context, script, stdin string) (Result, error) {
+			if strings.Contains(script, "MODE=prune") {
+				return Result{Code: 0, Stdout: "- 9001/tcp\n! failed to remove 9000/tcp\n"}, nil
+			}
+			return base(ctx, script, stdin)
+		}
+	}
+
+	ok, events := runOp(t, KindDeploy, result, JobOptions{}, deps)
+	if ok {
+		t.Fatal("deploy should fail overall when firewall-prune fails")
+	}
+	if !probed {
+		t.Fatal("probe must still run after successful DeployTarget even when firewall-prune fails")
+	}
+	assertEqual(t, statuses(events, "probe"), []StepStatus{StepRunning, StepOK})
+	pruneDetail := detailOf(events, "firewall-prune")
+	if !strings.Contains(pruneDetail, "- 9001/tcp") || !strings.Contains(pruneDetail, "! failed to remove 9000/tcp") {
+		t.Fatalf("firewall-prune detail = %q, want both partial change and failure line", pruneDetail)
+	}
+	if strings.Contains(strings.Join(steps(events), " "), "error:failed") {
+		t.Fatalf("firewall-prune failure should not emit duplicate error step: %v", steps(events))
+	}
+}
+
+func TestTransportErrorInRollbackOrRestoreDoesNotEmitDuplicateErrorStep(t *testing.T) {
+	transportErr := errors.New("ssh lost")
+
+	t.Run("RollbackTarget health transport error", func(t *testing.T) {
+		h := newFakeHost(t)
+		result := buildResult(t, h, "pw")
+		deps := Deps{
+			RemoteFor: func(string) Remote {
+				return func(_ context.Context, script, _ string) (Result, error) {
+					if strings.Contains(script, "sleep ") {
+						return Result{}, transportErr
+					}
+					return Result{Code: 0}, nil
+				}
+			},
+			Probe:          okProbe,
+			ObserveSeconds: 0.01,
+		}
+		ok, events := runOp(t, KindRollback, result, JobOptions{}, deps)
+		if ok {
+			t.Fatal("rollback should fail")
+		}
+		got := steps(events)
+		assertEqual(t, got, []string{"sing-box/rollback:ok", "sing-box/health:failed"})
+	})
+
+	t.Run("restorePrevious rollback transport error", func(t *testing.T) {
+		h := newFakeHost(t)
+		result := buildResult(t, h, "pw")
+		deps := Deps{
+			RemoteFor: func(string) Remote {
+				return func(_ context.Context, script, _ string) (Result, error) {
+					if strings.Contains(script, "sleep ") {
+						return Result{Code: 1}, nil
+					}
+					if strings.Contains(script, "no backup at ") {
+						return Result{}, transportErr
+					}
+					return Result{Code: 0}, nil
+				}
+			},
+			Probe:          okProbe,
+			ObserveSeconds: 0.01,
+		}
+		ok, events := runOp(t, KindDeploy, result, JobOptions{Firewall: no(false)}, deps)
+		if ok {
+			t.Fatal("deploy should fail")
+		}
+		got := steps(events)
+		if strings.Contains(strings.Join(got, " "), "error:failed") {
+			t.Fatalf("duplicate error step emitted: %v", got)
+		}
+		if !strings.Contains(strings.Join(got, " "), "sing-box/rollback:failed") {
+			t.Fatalf("expected sing-box/rollback:failed in %v", got)
+		}
+	})
+}

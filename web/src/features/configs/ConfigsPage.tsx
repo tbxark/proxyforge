@@ -1,5 +1,5 @@
 import { Background, BackgroundVariant, Controls, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow } from '@xyflow/react';
-import { ChevronDown, Copy, Download, Ellipsis, Eye, FileCog, HardDriveDownload, Loader2, Plus, RefreshCw } from 'lucide-react';
+import { ChevronDown, Copy, Download, Ellipsis, Eye, FileCog, HardDriveDownload, Loader2, Plus, RefreshCw, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { toast } from 'sonner';
@@ -16,8 +16,9 @@ import { Input } from '@/shared/ui/input';
 import { Field } from '@/shared/ui/fields.tsx';
 import { NODE_FEEDS } from '@/features/configs/model.ts';
 import type { ConfigNodeKind } from '@/features/configs/model.ts';
+import { parseImportedConfigs } from '@/features/configs/api.ts';
 import { toFile, useConfigsStore } from '@/features/configs/store.ts';
-import { downloadBlob } from '@/shared/lib/files.ts';
+import { downloadBlob, pickTextFile } from '@/shared/lib/files.ts';
 import { motionMs } from '@/shared/lib/motion';
 
 const MINIMAP: Record<string, string> = { link: '#34d399', rules: '#fbbf24', text: '#38bdf8', config: '#a78bfa' };
@@ -100,11 +101,12 @@ function PreviewBody() {
   const node = configs.find(n => n.selected) ?? configs[0];
   const output = preview?.outputs.find(o => o.nodeId === node?.id);
   const general = preview?.issues.filter(i => !i.nodeId) ?? [];
+  const outputPath = output?.path && preview ? `${preview.dir}/${output.path}` : undefined;
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-4">
       <div className="flex items-center gap-2">
         {previewBusy && <Loader2 className="size-3 animate-spin text-sky-400" />}
-        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground" title={output && preview ? `${preview.dir}/${output.path}` : undefined}>{output && preview ? `${preview.dir}/${output.path}` : ''}</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground" title={outputPath}>{outputPath ?? ''}</span>
         {output?.content && <Button variant="outline" size="icon-sm" title="Copy" onClick={() => { void navigator.clipboard.writeText(output.content); toast.success('Copied'); }}><Copy /></Button>}
       </div>
       {previewError && <p className="rounded-lg bg-red-500/10 px-3 py-2 text-xs whitespace-pre-wrap text-red-300 animate-in fade-in-0 duration-150 ease-out">{previewError}</p>}
@@ -151,8 +153,11 @@ const TABS: InspectorTabDef[] = [
   { id: 'output', label: 'Write', icon: HardDriveDownload },
 ];
 
+const MOD = typeof navigator !== 'undefined' && navigator.platform.includes('Mac') ? '⌘' : 'Ctrl+';
+
 /** The gestures the config canvas answers to, listed in the menu rather than drawn over the canvas. */
 const SHORTCUTS: Array<[keys: string, action: string]> = [
+  [`${MOD}S`, 'Save to disk'],
   ['Drag', 'Box-select'],
   ['Delete / ⌫', 'Remove node or wire'],
   ['Double-click', 'Edit the template'],
@@ -161,9 +166,20 @@ const SHORTCUTS: Array<[keys: string, action: string]> = [
 
 /** The page's document menu, next to the mark: the same place and trigger as the graph page's. */
 function PageMenu() {
+  const { load, importSet, clear } = useConfigsStore(useShallow(s => ({ load: s.load, importSet: s.importSet, clear: s.clear })));
   const exportConfigs = () => {
     const { dir, templates, nodes, edges } = useConfigsStore.getState();
     downloadBlob('configs.json', `${JSON.stringify(toFile({ dir, templates, nodes, edges }), null, 2)}\n`, 'application/json');
+  };
+  const importConfigs = async () => {
+    const text = await pickTextFile();
+    if (text === null) return;
+    try {
+      importSet(await parseImportedConfigs(text));
+      toast.success('Imported configs');
+    } catch (e) {
+      toast.error(`Import failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
   };
   return (
     <DropdownMenu>
@@ -171,7 +187,11 @@ function PageMenu() {
         <Button variant="ghost" size="icon-sm" title="More actions" aria-label="More actions"><Ellipsis /></Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">
+        <DropdownMenuItem onSelect={() => void importConfigs()}><Upload />Import JSON…</DropdownMenuItem>
         <DropdownMenuItem onSelect={exportConfigs}><Download />Export JSON</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void load()}><RotateCcw />Reload from disk</DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={clear}><Trash2 />Clear canvas</DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuLabel>Canvas shortcuts</DropdownMenuLabel>
         {SHORTCUTS.map(([keys, action]) => (
@@ -186,7 +206,7 @@ function PageMenu() {
 }
 
 function Page() {
-  const { status, error, refresh, previewBusy, load } = useConfigsStore(useShallow(s => ({ status: s.status, error: s.error, refresh: s.refresh, previewBusy: s.previewBusy, load: s.load })));
+  const { status, error, refresh, previewBusy, load, save } = useConfigsStore(useShallow(s => ({ status: s.status, error: s.error, refresh: s.refresh, previewBusy: s.previewBusy, load: s.load, save: s.save })));
   const empty = useConfigsStore(s => s.nodes.length === 0);
   const hasConfigs = useConfigsStore(s => s.nodes.some(n => n.type === 'config'));
   // The page's one panel, like the graph page's: opening a tab replaces the one shown. It starts closed, so the empty
@@ -198,6 +218,24 @@ function Page() {
     openedOnce.current = true;
     setTab('preview');
   }, [status, hasConfigs]);
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (useConfigsStore.getState().status !== 'ready') return;
+        void save().then(ok => {
+          if (ok) toast.success('Saved');
+          else {
+            const { conflict, saveError } = useConfigsStore.getState();
+            if (conflict) toast.error('Save rejected: the file changed on disk');
+            else if (saveError) toast.error(`Save failed: ${saveError}`);
+          }
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [save]);
   const toggle = (id: string) => setTab(current => (current === id ? null : id));
   return (
     <div className="flex h-full w-full flex-col">

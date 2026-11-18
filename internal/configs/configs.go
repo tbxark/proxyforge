@@ -199,15 +199,44 @@ func EmptyConfigs() *ConfigSet {
 // ids, templates whose slots cannot be addressed); what is merely unfinished (a wire to nowhere, a config without a
 // template) is reported by Plan as issues, so a canvas in the middle of an edit can still be saved.
 func ParseConfigs(data []byte) (*ConfigSet, error) {
-	set := EmptyConfigs()
+	set := &ConfigSet{}
 	if err := json.Unmarshal(data, set); err != nil {
 		return nil, fmt.Errorf("configs: %w", err)
+	}
+	if trimmed := strings.TrimSpace(string(data)); trimmed == "" || trimmed[0] != '{' {
+		return nil, errors.New("configs: must be a JSON object")
 	}
 	if set.Version != ConfigsVersion {
 		return nil, fmt.Errorf("configs: unsupported version %d", set.Version)
 	}
 	set.Templates = slices.DeleteFunc(set.Templates, func(t *Template) bool { return t == nil })
 	set.Nodes = slices.DeleteFunc(set.Nodes, func(n *ConfigNode) bool { return n == nil })
+	if set.Templates == nil {
+		set.Templates = []*Template{}
+	}
+	if set.Nodes == nil {
+		set.Nodes = []*ConfigNode{}
+	}
+	if set.Edges == nil {
+		set.Edges = []Edge{}
+	}
+	edgeIDs := map[string]bool{}
+	for i := range set.Edges {
+		if set.Edges[i].SourceHandle == "" {
+			set.Edges[i].SourceHandle = "out"
+		}
+		id := set.Edges[i].ID
+		if id == "" || edgeIDs[id] {
+			seq := i + 1
+			id = fmt.Sprintf("e-%d", seq)
+			for edgeIDs[id] {
+				seq++
+				id = fmt.Sprintf("e-%d", seq)
+			}
+			set.Edges[i].ID = id
+		}
+		edgeIDs[id] = true
+	}
 	var errs []error
 	templates := map[string]bool{}
 	for i, t := range set.Templates {
@@ -262,8 +291,11 @@ func FormatConfigs(set *ConfigSet) string { return jsonobj.MarshalIndent(set) }
 
 // cleanOut is the file name a config writes to, or "" when it is not a path to a file inside the output directory.
 func cleanOut(out string) string {
+	if out == "" || strings.HasSuffix(out, "/") || strings.Contains(out, "\\") {
+		return ""
+	}
 	clean := path.Clean(out)
-	if out == "" || clean == "." || path.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, "../") {
+	if clean == "." || path.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, "../") || (len(clean) >= 2 && clean[1] == ':') {
 		return ""
 	}
 	return clean

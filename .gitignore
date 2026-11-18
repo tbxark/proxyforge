@@ -1,5 +1,10 @@
+.DS_Store
 node_modules
 bin/
+/proxygen
+/bundle-server
+/cmd/proxygen/proxygen
+/cmd/bundle-server/bundle-server
 # The built UI is tracked so that go install can embed it without Node.js.
 # Graph files hold passwords; the real one lives in ~/.config/proxygen/.
 data/
@@ -10,10 +15,15 @@ graph.json
 # bundle: plaintext configs and tokens
 bundle/configs/
 bundle/env.json
-/.agents/skills
-/.claude/skills
-/.grok/skills
-/.zcode/skills
+# Local AI / agent tooling
+/.agents/
+/.claude/
+/.commandcode/
+/.cursor/
+/.grok/
+/.oil-ui/
+/.zcode/
+/skills-lock.json
 
 ### Go ###
 # If you prefer the allow list template instead of the deny list, see community template:
@@ -37,5 +47,4 @@ bundle/env.json
 
 # Go workspace file
 go.work
-/.oil-ui
-/.commandcode/design
+/code_review

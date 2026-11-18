@@ -2,10 +2,12 @@ package ops
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/tbxark/proxy/internal/deploy"
@@ -101,4 +103,43 @@ func TestFirewallSkipsQuietlyWhenUfwIsInactiveOrMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertEqual(t, missing.Notes, []string{"skip: ufw is not installed"})
+}
+
+func TestFirewallIgnoresOutboundAndForwardedRulesAndReportsCommandFailures(t *testing.T) {
+	if _, err := os.Stat("/bin/sh"); err != nil {
+		t.Skip("no /bin/sh")
+	}
+	statusOut := strings.Join([]string{
+		"Status: active",
+		"",
+		"To                         Action      From",
+		"--                         ------      ----",
+		"22/tcp                     ALLOW       Anywhere",
+		"8300/tcp                   ALLOW OUT   Anywhere",
+		"8400/tcp                   ALLOW FWD   Anywhere",
+		"9000/tcp                   ALLOW       Anywhere                   # proxy-graph",
+	}, "\n")
+	// Script evaluates FirewallScript against a mock ufw that only emits outbound/forward/inbound rules.
+	fakeUfwDir := t.TempDir()
+	writeFile(t, filepath.Join(fakeUfwDir, "status.txt"), statusOut+"\n")
+	writeFile(t, filepath.Join(fakeUfwDir, "ufw"), "#!/bin/sh\ncase \"$1\" in\n  status) cat "+deploy.Shq(filepath.Join(fakeUfwDir, "status.txt"))+" ;;\n  allow) exit 0 ;;\n  delete) exit 0 ;;\nesac\n")
+	_ = os.Chmod(filepath.Join(fakeUfwDir, "ufw"), 0o755)
+	withFakeUfw := Local(append(os.Environ(), "PATH="+fakeUfwDir+":/usr/bin:/bin"))
+	plan, err := SyncFirewall(context.Background(), withFakeUfw, []string{"8300/tcp", "8400/tcp"}, deploy.FirewallPlan, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(plan.Changes)
+	assertEqual(t, plan.Changes, []string{"+ 8300/tcp", "+ 8400/tcp", "- 9000/tcp"})
+
+	failRemote := func(context.Context, string, string) (Result, error) {
+		return Result{Code: 0, Stdout: "! failed to allow 8300/tcp\n+ 8400/tcp\n"}, nil
+	}
+	changes, err := SyncFirewall(context.Background(), failRemote, []string{"8300/tcp", "8400/tcp"}, deploy.FirewallAdd, false)
+	var de *DeployError
+	if !errors.As(err, &de) || !strings.Contains(de.Message, "! failed to allow 8300/tcp") {
+		t.Fatalf("expected DeployError on ! line, got changes=%+v err=%v", changes, err)
+	}
+	assertEqual(t, changes.Changes, []string{"+ 8400/tcp"})
+	assertEqual(t, changes.Notes, []string{"! failed to allow 8300/tcp"})
 }

@@ -60,10 +60,12 @@ export function NodeShell({ id, title, subtitle, icon, kind, selected, width = 3
   const look = lookOf(kind);
   const rows = Math.max(inputs.length, outputs.length);
   const hasError = issues?.some(i => i.level === 'error') ?? false;
+  const inputIds = inputs.map(i => i.id).join(',');
+  const outputIds = outputs.map(o => o.id).join(',');
 
   useEffect(() => {
     if (!inDrawer) updateNodeInternals(id);
-  }, [id, rows, inDrawer, updateNodeInternals]);
+  }, [id, rows, folded, inputIds, outputIds, inDrawer, updateNodeInternals]);
 
   if (inDrawer) {
     return (

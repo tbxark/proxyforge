@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,7 +53,7 @@ type bundleOptions struct {
 func parseBundleFlags(sub string, args []string) (*bundleOptions, error) {
 	o := &bundleOptions{}
 	fs := flag.NewFlagSet("bundle "+sub, flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
+	fs.SetOutput(io.Discard)
 	fs.Usage = func() {}
 	fs.StringVar(&o.host, "host", "", "")
 	fs.StringVar(&o.url, "url", "", "")
@@ -318,11 +319,7 @@ func bundlePublish(ctx context.Context, home, key, file string, settings bundle.
 		fmt.Fprintf(os.Stderr, "warning: %d packed file(s) were not generated just now, e.g. from a removed node (delete them from %s if they should not be published): %s\n", len(stale), out, strings.Join(stale[:min(len(stale), 5)], ", "))
 	}
 
-	text, err := os.ReadFile(file)
-	if err != nil {
-		return err
-	}
-	if err := pushText(ctx, string(text), settings, o.yes); err != nil {
+	if err := pushText(ctx, built.Text, settings, o.yes); err != nil {
 		return err
 	}
 	fmt.Println()

@@ -51,7 +51,7 @@ does not validate certificates or external port reachability.
 
 ## Full client configs
 
-A subscription only contains nodes. A **full client config** (proxy groups, DNS, inbounds, rules) is produced by a **template** plus **wires** on a separate canvas. It is independent of the proxy graph. The web top bar switches between "Nodes" and "Configs". Both data sets live in `~/.config/proxygen/configs.json`, which you can also edit by hand.
+A subscription only contains nodes. A **full client config** (proxy groups, DNS, inbounds, rules) is produced by a **template** plus **wires** on a separate canvas. It is independent of the proxy graph. The web top bar switches between "Proxy nodes" and "Configs". Both data sets live in `~/.config/proxygen/configs.json`, which you can also edit by hand.
 
 This replaces the older approach of substituting placeholders to generate full configs.
 
@@ -68,12 +68,13 @@ This replaces the older approach of substituting placeholders to generate full c
 
 ```
 cmd/proxygen/       CLI entry point, one file per command
-                    (serve, generate, configs, bundle, backup, deploy, firewall, test, rollback, status, path)
+                    (serve, generate, configs, bundle, backup, deploy, firewall, test, rollback, status, doctor, path)
 cmd/bundle-server/  standalone binary on the server that serves encrypted bundle downloads
 internal/
   graph/       proxy graph logic (no side effects): model, parsing (with migration from old formats),
                validation, sing-box and subscription generation
   configs/     full client configs (no dependency on graph): template rendering, rule sets, Surge checks
+  convert/     Surge lines and mihomo proxy lists via embedded Sub-Store converter
   deploy/      remote scripts as strings (testable): preflight, upload, check, replace, health check,
                rollback, ufw
   jsonobj/     JSON objects that keep key order
@@ -119,7 +120,7 @@ Each card belongs to a type based on what it does. Each type has one color (used
 | Proxy | Blue | Proxy node, deploy set |
 | Server | Purple | Server |
 | Exit | Yellow | Direct exit, WARP exit, exit group, egress set |
-| Output | Green | Group (split by exit), client subscription |
+| Output | Green | Split (split by exit, protocol, transport, port, or name), client subscription |
 
 Types are defined by `CATEGORY_OF` in `web/src/features/graph/model/graph.ts`; colors are in `web/src/features/graph/nodes/categories.ts`.
 
@@ -134,9 +135,9 @@ Types are defined by `CATEGORY_OF` in `web/src/features/graph/model/graph.ts`; c
 | **Direct exit** | Leave directly from the server, not through another proxy. Same as "no exit", just made explicit | In: amber proxies using it |
 | **WARP exit** | socks5 (default 127.0.0.1:2080) | In: amber proxies using it |
 | **Exit group** | Nodes from connected servers form a `urltest` (auto-pick fastest) or `selector` (manual) | In: amber proxies using it; Out: rose member servers |
-| **Group** | Split the connected servers' nodes by exit, protocol, transport, port, or name. Each output shows a node count | In: purple client nodes; Out: purple, one per bucket |
-| **Client subscription** (output) | File name, format (sing-box, Clash, or Surge), optional protocol filter, optional extra raw nodes | In: purple all nodes of a server, or one exit of a group |
-| **Frame** | **Layout only** (see Canvas). No ports; does not affect wiring or output | None |
+| **Split** | Split the connected servers' nodes by exit, protocol, transport, port, or name. Each output shows a node count | In: purple client nodes; Out: purple, one per bucket |
+| **Client subscription** (output) | File name, format (sing-box, Clash, or Surge), optional protocol filter, optional extra raw nodes | In: purple all nodes of a server, or one output of a split |
+| **Group** (frame) | **Layout only** (see Canvas). No ports; does not affect wiring or output | None |
 
 - Proxy -> server: deploys to that machine. One proxy can connect to several servers. **Each port** produces one inbound and one client node.
 - Proxy -> exit: connect a direct exit, WARP, or an exit group, and the proxy's traffic leaves that way. A proxy can have only one exit. No exit connected means direct.
@@ -173,20 +174,20 @@ Enter the **domain** on the server node (`cdn-us.example.com`). If there is no d
 
 Wildcard domains are optional and folded under the node's "Advanced". Set the domain to `*.sg.example.com`, and each port gets its own hostname from a **domain rule**, default `{port}` (`{port}` and `{protocol}` are available): port 8400 -> clients connect to `8400.sg.example.com:8400`. Clients check that certificate against the name they dial. A self-signed certificate has to be trusted by each client, or the server can set `skipVerify`. The generated connection addresses are also shown under "Advanced".
 
-### Groups: split one server's nodes into several subscriptions
+### Split: divide one server's nodes into several subscriptions
 
 Server A has 10 nodes: 7 direct and 3 through exit group `us-out`. To make two subscriptions:
 
 ```
-server A --> group --+- direct  --> subscription direct
+server A --> split --+- direct  --> subscription direct
                      +- us-out  --> subscription pro
 ```
 
-1. Add a **Group** node and connect server A to its input.
-2. Each exit of the group has an output port (direct, WARP, and each exit group), with a count of its nodes.
-3. Connect the needed exits to different subscriptions. Exits you don't connect are not published on that path.
+1. Add a **Split** node and connect server A to its input.
+2. Each output of the split node has an output port (direct, WARP, and each exit group), with a count of its nodes.
+3. Connect the needed outputs to different subscriptions. Outputs you don't connect are not published on that path.
 
-Servers you don't need to split still connect directly to a subscription and get all their nodes. One node can appear in several subscriptions (for example, a full subscription plus category subscriptions) without duplication. A subscription can also take several outputs and uses their union. Deleting an exit node removes the wires from a split-by-exit output that named it. The group's mode chooses the buckets: exit (the default), protocol, transport, or rules on port or node name. Port and name rules take the first match; nodes that match none go to an "other" output.
+Servers you don't need to split still connect directly to a subscription and get all their nodes. One node can appear in several subscriptions (for example, a full subscription plus category subscriptions) without duplication. A subscription can also take several outputs and uses their union. Deleting an exit node removes the wires from a split-by-exit output that named it. The split's mode chooses the buckets: exit (the default), protocol, transport, or rules on port or node name. Port and name rules take the first match; nodes that match none go to an "other" output.
 
 ### Exit groups: use other servers' nodes as exits
 
@@ -333,7 +334,7 @@ proxygen bundle publish        # each time after: generate + render configs + pa
   The commands run with `sh -c` in order, and the first failure stops the list. The bundle is already uploaded by then, so the command exits non-zero but the upload is kept. Nothing runs if the upload is refused or fails.
 - Links look like `https://<domain>/<AUTH_TOKEN>/client/clash/<group>.yaml?token=<SPECIFIC_TOKEN>`. Wrong tokens or missing files all get a 302 to the home page. The format and tokens are compatible with the earlier Cloudflare worker.
 
-Server side (install once): cross-compile `./cmd/bundle-server`, install `deploy/bundle/proxygen-bundle.service`, and restart it. `bundle-server` listens only on 127.0.0.1 (default `127.0.0.1:8092`), and Caddy provides HTTPS (see `deploy/bundle/`). To update content, run `proxygen bundle publish`.
+Server side (install once): cross-compile `./cmd/bundle-server`, install `deploy/bundle/proxygen-bundle.service` (passing `-configs /etc/proxygen/bundle.txt`), and restart it. `bundle-server` listens only on 127.0.0.1 (`-addr`, default `127.0.0.1:8092`), reads `-configs` (default `~/.config/proxygen/bundle.txt`) every `-reload` (default `2s`), and redirects unknown/unauthorized requests to `-redirect`; Caddy provides HTTPS (see `deploy/bundle/`). To update content, run `proxygen bundle publish`.
 
 ## Backup (encrypted with an SSH public key)
 
@@ -352,7 +353,7 @@ proxygen backup restore [--dry-run]   # new machine or after a disaster: open wi
 
 ## Snell
 
-**Snell v6 is provided by sing-box itself** (the `snell` inbound in sing-box >= 1.14.0: `version: 6`, `psk`, `mode`). No separate `snell-server` container is needed. Configure snell nodes like any other: port range, and a PSK (12-255 bytes). The optional `mode` (`default`, `unshaped`, or `unsafe-raw`) goes under Advanced -> inbound fields.
+**Snell v6 is provided by sing-box itself** (the `snell` inbound in sing-box >= 1.14.0: `version: 6`, `psk`, `mode`). No separate `snell-server` container is needed. Configure snell nodes like any other: port range, and a PSK (12-255 bytes). The optional `mode` (`default`, `unshaped`, or `unsafe-raw`) goes under Advanced -> inbound fields and propagates to server inbounds, relay member outbounds, client subscriptions, and connection probes.
 When migrating a server, **first stop and remove the old `snell-server` container** (it holds the same port), then run `proxygen deploy`. Otherwise sing-box fails to bind the port and the health check rolls the deploy back automatically.
 Snell nodes appear in sing-box and Surge subscriptions, not in Clash (mihomo rejects snell v6).
 Leftover `engine`, `snellContainer`, and `snellPath` fields in old graph files are no longer used and are ignored.

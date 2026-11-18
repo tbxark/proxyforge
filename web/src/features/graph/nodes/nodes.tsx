@@ -88,11 +88,13 @@ export function ProxyNode({ id, data, selected }: NodeProps) {
   // UUIDs and shadowsocks keys come from the backend, so their format is the one it validates.
   const fromBackend = (kind: string, apply: (value: string) => void) => secret(kind).then(apply).catch(e => toast.error(e instanceof Error ? e.message : String(e)));
 
+  const protoTitle = PROTOCOL_TITLES[d.protocol] ?? d.protocol;
+
   return (
     <NodeShell
       id={id}
-      title={isLocal ? `Local inbound (${d.protocol})` : `${PROTOCOL_TITLES[d.protocol]} proxy`}
-      subtitle={isLocal ? `127.0.0.1:${d.ports}` : `Client node: ${PROTOCOL_TITLES[d.protocol]}-server-port`}
+      title={isLocal ? `Local inbound (${d.protocol})` : `${protoTitle} proxy`}
+      subtitle={isLocal ? `127.0.0.1:${d.ports}` : `Client node: ${protoTitle}-server-port`}
       icon={<Network />}
       kind="proxy"
       selected={selected}
@@ -171,6 +173,7 @@ export function ProxyNode({ id, data, selected }: NodeProps) {
           label="Extra sing-box inbound fields"
           rows={4}
           value={d.options}
+          validate={v => (v !== null && typeof v === 'object' && !Array.isArray(v) ? '' : 'Must be a JSON object (e.g. { "mode": "unshaped" })')}
           hint={d.protocol === 'snell' ? 'e.g. { "mode": "unshaped" } (needs sing-box 1.14+)' : isShadowsocks ? 'Only for the cipher and key above, e.g. { "network": "tcp" } (sing-box 1.14+)' : isLocal ? 'Listens on 127.0.0.1 only and the firewall is not opened. Changing listen exposes the port: open it yourself and set a password' : 'Overrides defaults, e.g. up_mbps, multiplex'}
           onChange={value => update({ options: value as ProxyData['options'] })}
         />
@@ -731,17 +734,23 @@ const FORMATS: Array<{ id: SubscriptionData['formats'][number]; label: string }>
 export function SubscriptionNode({ id, data, selected }: NodeProps) {
   const d = data as unknown as SubscriptionData;
   const update = useUpdate<SubscriptionData>(id);
-  const servers = useGraphStore(useShallow(s => s.edges.filter(e => e.target === id).map((e) => {
-    const server = s.nodes.find(n => n.id === e.source)?.data as unknown as ServerData | undefined;
+  const servers = useGraphStore(useShallow(s => Array.from(new Set(s.edges.filter(e => e.target === id).map((e) => {
+    const src = s.nodes.find(n => n.id === e.source);
+    if (!src) return '?';
+    if (src.type === 'split') {
+      const splitName = (src.data as { name?: string }).name?.trim();
+      return splitName ? `${splitName} (split)` : 'Split';
+    }
+    const server = src.data as unknown as ServerData | undefined;
     return `${server?.name || '?'}${server?.enabled === false ? ' (disabled)' : ''}`;
-  })));
+  })))));
   return (
     <NodeShell id={id} title="Client subscription" subtitle={d.group} icon={<Rss />} kind="subscription" selected={selected} width={290} inputs={[{ id: 'in', label: 'Client nodes', tone: handleTone('subscription', 'in', 'in') }]}>
       <Field label="Group name" hint="Output file, e.g. client/sing-box/<group>.json">
         <Input className="font-mono" value={d.group} spellCheck={false} onChange={e => update({ group: e.target.value })} />
       </Field>
       <p className="-mt-1 text-[11px] leading-snug text-muted-foreground">
-        {servers.length === 0 ? 'Connect servers: the subscription includes all nodes on the connected servers' : <>Includes nodes on <span className="font-mono text-foreground/80">{servers.join(' ')}</span></>}
+        {servers.length === 0 ? 'Connect servers: the subscription includes all nodes on the connected servers' : <>Includes nodes on <span className="font-mono text-foreground/80">{servers.join(', ')}</span></>}
       </p>
       <Field label="Protocols">
         <div className="flex flex-wrap gap-1.5">
@@ -783,6 +792,15 @@ export function SubscriptionNode({ id, data, selected }: NodeProps) {
           label="Nodes appended as-is"
           rows={6}
           value={d.extra}
+          validate={(v) => {
+            if (!Array.isArray(v)) return 'Must be a JSON array of extra node objects';
+            for (const item of v) {
+              if (!item || typeof item !== 'object' || Array.isArray(item) || typeof (item as { name?: unknown }).name !== 'string' || !(item as { name: string }).name.trim()) {
+                return 'Each extra node must be an object with a non-empty string "name"';
+              }
+            }
+            return '';
+          }}
           hint='[{ "name", "singbox": {...}, "clash": {...}, "surge": "..." }]'
           onChange={value => update({ extra: (Array.isArray(value) ? value : []) as ExtraNode[] })}
         />

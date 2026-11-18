@@ -9,6 +9,8 @@ import { Input } from '@/shared/ui/input';
 import { downloadBlob } from '@/shared/lib/files.ts';
 import { createZip } from '@/shared/lib/zip.ts';
 import { useResultStore } from '@/features/graph/store/result.ts';
+import { NODE_META } from '@/features/graph/nodes/nodes.tsx';
+import type { NodeKind } from '@/features/graph/model/index.ts';
 import { toGraph, useGraphStore } from '@/features/graph/store/graph.ts';
 import { useUiStore } from '@/features/graph/store/ui.ts';
 import { generateFiles, writeFiles } from '@/features/graph/api.ts';
@@ -100,8 +102,9 @@ export function IssuesPanel() {
   const nodeTitle = (id?: string) => {
     const node = nodes.find(n => n.id === id);
     if (!node) return '';
+    const label = NODE_META[node.type as NodeKind]?.label ?? node.type;
     const name = (node.data as { name?: string; group?: string }).name || (node.data as { group?: string }).group;
-    return `${node.type}${name ? ` · ${name}` : ''}`;
+    return `${label}${name ? ` · ${name}` : ''}`;
   };
 
   return (

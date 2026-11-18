@@ -338,11 +338,13 @@ func TestTemplateRendersOnItsOwnWithDefaults(t *testing.T) {
 
 func TestStripNoise(t *testing.T) {
 	for in, want := range map[string]string{
-		"🇭🇰 香港 01":    "香港01",
-		"US  Node\t2": "USNode2",
-		"⚡ Fast ✨":    "Fast",
-		"剩余流量：84GB":   "剩余流量：84GB",
-		"plain":       "plain",
+		"🇭🇰 香港 01":        "香港01",
+		"US  Node\t2":     "USNode2",
+		"⚡ Fast ✨":        "Fast",
+		"👨‍👩‍👧 Family 1️⃣": "Family1",
+		"🫡 Node 🩵":       "Node",
+		"剩余流量：84GB":       "剩余流量：84GB",
+		"plain":           "plain",
 	} {
 		if got := stripNoise(in); got != want {
 			t.Errorf("stripNoise(%q) = %q, want %q", in, got, want)
@@ -366,8 +368,11 @@ func TestParseConfigs(t *testing.T) {
 		return `{"version":1,"templates":[` + extra + `],"nodes":[],"edges":[]}`
 	}
 	for name, tc := range map[string]struct{ in, want string }{
-		"version":        {`{"version":2}`, "unsupported version"},
-		"not json":       {`{`, "configs:"},
+		"version":         {`{"version":2}`, "unsupported version"},
+		"missing version": {`{}`, "unsupported version 0"},
+		"other json":      {`{"AUTH_TOKEN":"x"}`, "unsupported version 0"},
+		"null":            {`null`, "must be a JSON object"},
+		"not json":        {`{`, "configs:"},
 		"unknown type":   {node(`{"id":"a","type":"server"}`), `unknown type "server"`},
 		"same id":        {node(`{"id":"a","type":"text"},{"id":"a","type":"text"}`), "used twice"},
 		"no id":          {node(`{"type":"text"}`), "id is empty"},
@@ -459,5 +464,37 @@ func TestSurgeGroupWithNothingInItIsRefused(t *testing.T) {
 				t.Fatalf("got %v", err)
 			}
 		})
+	}
+}
+
+func TestPlanOnlyScopesEdgesAndRejectsInvalidWiresOnTarget(t *testing.T) {
+	b := newCfg().tpl("t", FormatSurge, `{{ .Slots.hdr }}`, Slot{Name: "hdr", Kind: SlotText, Default: "DEFAULT"})
+	txt := b.node(ConfigText, &TextData{Name: "h", Text: "custom"})
+	good := b.node(ConfigConfig, &ConfigData{Name: "good", Template: "t", Out: "good.conf"})
+	bad := b.node(ConfigConfig, &ConfigData{Name: "bad", Template: "t", Out: "bad.conf"})
+	b.wire(txt, good, "hdr")
+	b.wire(txt, bad, "missing-slot")
+
+	// Unselected broken config must not poison `only=["good"]`.
+	plan := PlanConfigs(b.set, []string{"good"})
+	if len(plan.Issues) != 0 {
+		t.Fatalf("unexpected issues for only=[good]: %+v", plan.Issues)
+	}
+	res := plan.Render(nil)
+	if res.HasErrors() || len(res.Outputs) != 1 || res.Outputs[0].Content != "custom" {
+		t.Fatalf("unexpected render result for good: %+v", res)
+	}
+
+	// Selected config with an invalid wire must fail rather than rendering slot defaults.
+	_, badRes := b.render(nil, "bad")
+	if !badRes.HasErrors() || len(badRes.Outputs) != 1 || badRes.Outputs[0].Error == "" || badRes.Outputs[0].Content != "" {
+		t.Fatalf("expected error on bad config, got %+v", badRes)
+	}
+
+	// cleanOut hardening: trailing slash, backslash, and drive prefixes are rejected.
+	for _, out := range []string{"dir/", `a\b`, `C:out.conf`} {
+		if got := cleanOut(out); got != "" {
+			t.Errorf("cleanOut(%q) = %q, want empty", out, got)
+		}
 	}
 }

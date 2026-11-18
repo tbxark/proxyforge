@@ -253,3 +253,27 @@ func TestSettingsRoundTrip(t *testing.T) {
 		t.Fatalf("read %+v, %v", got, err)
 	}
 }
+
+func TestParseRecipientHandlesCommentsBlankLinesAndSSHPrefixedFilenames(t *testing.T) {
+	dir := t.TempDir()
+	_, _, line := sshKey(t, dir, "k", "")
+	pubPath := filepath.Join(dir, "ssh-backup.pub")
+	content := "\n# backup key\n   \n" + line + "\n# trailing\n"
+	if err := os.WriteFile(pubPath, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	if _, err := ParseRecipient("ssh-backup.pub"); err != nil {
+		t.Fatalf("ParseRecipient(ssh-backup.pub) failed: %v", err)
+	}
+	if _, err := ParseRecipient(line); err != nil {
+		t.Fatalf("ParseRecipient(inline) failed: %v", err)
+	}
+	emptyPub := filepath.Join(dir, "empty.pub")
+	if err := os.WriteFile(emptyPub, []byte("# comment only\n\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseRecipient(emptyPub); err == nil {
+		t.Fatal("expected error for pub file without keys")
+	}
+}

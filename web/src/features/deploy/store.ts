@@ -11,7 +11,7 @@ interface JobState {
   /** Start a job; the returned string is an error to show, empty on success. */
   start: (kind: JobKind, options: JobOptions) => Promise<string>;
   /** Follow a job that is already known (after a page reload, or one just started). */
-  attach: (id: string, kind?: JobKind) => void;
+  attach: (id: string, kind?: JobKind, isRunning?: boolean) => void;
   /** After a reload: pick the running job back up, or show the last one. */
   restore: () => Promise<void>;
   clear: () => void;
@@ -32,19 +32,19 @@ export const useJobStore = create<JobState>((set, get) => ({
       set({ error: detail ? `${result.error}: ${detail}` : result.error });
       return get().error;
     }
-    get().attach(result.id, kind);
+    get().attach(result.id, kind, true);
     return '';
   },
-  attach: (id, kind) => {
+  attach: (id, kind, isRunning = true) => {
     stop?.();
-    set({ id, kind, running: true, events: [], error: '' });
+    set({ id, kind, running: isRunning, events: [], error: '' });
     stop = watchJob(id, event => set(state => ({ events: [...state.events, event] })), () => set({ running: false }));
   },
   restore: async () => {
     if (get().id) return;
     const jobs = await listJobs();
     const latest = jobs[0];
-    if (latest) get().attach(latest.id, latest.kind);
+    if (latest) get().attach(latest.id, latest.kind, latest.status === 'running');
   },
   clear: () => {
     stop?.();

@@ -44,14 +44,16 @@ func (o DeployOptions) timing() (float64, float64) {
 type DeployError struct {
 	Message    string
 	RolledBack bool
+	Err        error
 }
 
 func (e *DeployError) Error() string { return e.Message }
+func (e *DeployError) Unwrap() error { return e.Err }
 
 func run(ctx context.Context, remote Remote, script, stdin, what string) (Result, error) {
 	result, err := remote(ctx, script, stdin)
 	if err != nil {
-		return result, &DeployError{Message: fmt.Sprintf("%s failed: %v", what, err)}
+		return result, &DeployError{Message: fmt.Sprintf("%s failed: %v", what, err), Err: err}
 	}
 	if result.Code != 0 {
 		return result, &DeployError{Message: fmt.Sprintf("%s failed (exit %d)\n%s", what, result.Code, result.Output())}
@@ -142,7 +144,8 @@ func restorePrevious(ctx context.Context, remote Remote, t deploy.DeployTarget, 
 	o.report("rollback", StepRunning, "", label)
 	rollback, err := remote(ctx, deploy.RollbackScript(t), "")
 	if err != nil {
-		return err
+		o.report("rollback", StepFailed, err.Error(), label)
+		return &DeployError{Message: err.Error(), Err: err}
 	}
 	if rollback.Code != 0 {
 		o.report("rollback", StepFailed, rollback.Output(), label)
@@ -151,7 +154,8 @@ func restorePrevious(ctx context.Context, remote Remote, t deploy.DeployTarget, 
 	settle, observe := o.timing()
 	after, err := remote(ctx, deploy.HealthScript(t, settle, observe), "")
 	if err != nil {
-		return err
+		o.report("rollback", StepFailed, err.Error(), label)
+		return &DeployError{Message: err.Error(), Err: err}
 	}
 	recovered := after.Code == 0
 	if recovered {
@@ -196,7 +200,8 @@ func RollbackTarget(ctx context.Context, remote Remote, t deploy.DeployTarget, o
 	o.report("health", StepRunning, "", t.Label)
 	health, err := remote(ctx, deploy.HealthScript(t, settle, observe), "")
 	if err != nil {
-		return err
+		o.report("health", StepFailed, err.Error(), t.Label)
+		return &DeployError{Message: err.Error(), Err: err}
 	}
 	if health.Code == 0 {
 		o.report("health", StepOK, t.Container+" is running", t.Label)
@@ -221,14 +226,21 @@ func SyncFirewall(ctx context.Context, remote Remote, ports []string, mode deplo
 		return FirewallChanges{}, &DeployError{Message: fmt.Sprintf("firewall step failed (exit %d)\n%s", result.Code, result.Output())}
 	}
 	var out FirewallChanges
+	var failures []string
 	for _, line := range strings.Split(strings.TrimSpace(result.Stdout), "\n") {
 		switch {
 		case line == "":
 		case strings.HasPrefix(line, "+ ") || strings.HasPrefix(line, "- "):
 			out.Changes = append(out.Changes, line)
+		case strings.HasPrefix(line, "! "):
+			failures = append(failures, line)
+			out.Notes = append(out.Notes, line)
 		default:
 			out.Notes = append(out.Notes, line)
 		}
+	}
+	if len(failures) > 0 {
+		return out, &DeployError{Message: strings.Join(failures, "\n")}
 	}
 	return out, nil
 }

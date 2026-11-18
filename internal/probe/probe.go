@@ -120,7 +120,7 @@ func Run(ctx context.Context, nodes []graph.ClientNode, o Options) ([]Result, er
 		target = DefaultURL
 	}
 	timeout := time.Duration(o.TimeoutSeconds) * time.Second
-	if timeout == 0 {
+	if timeout <= 0 {
 		timeout = 10 * time.Second
 	}
 
@@ -146,9 +146,7 @@ func Run(ctx context.Context, nodes []graph.ClientNode, o Options) ([]Result, er
 			b.Router().RouteConnectionEx(log.ContextWithNewID(ctx), server, adapter.InboundContext{
 				Inbound: node.Name, InboundType: "probe", Network: network, Destination: M.ParseSocksaddr(address),
 			}, func(err error) {
-				if err != nil {
-					routeErrs.Store(node.Name, err)
-				}
+				recordRouteError(&routeErrs, node.Name, err)
 				_ = server.Close()
 			})
 			return client, nil
@@ -168,6 +166,13 @@ func Run(ctx context.Context, nodes []graph.ClientNode, o Options) ([]Result, er
 	}
 	wg.Wait()
 	return results, nil
+}
+
+func recordRouteError(routeErrs *sync.Map, name string, err error) {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return
+	}
+	routeErrs.Store(name, err)
 }
 
 // start builds and starts the sing-box instance. Its own log goes to a file (so nothing reaches the terminal) and, as

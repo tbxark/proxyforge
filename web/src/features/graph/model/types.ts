@@ -27,8 +27,11 @@ export interface ClientNode {
   sni: string;
   username: string;
   password: string;
+  uuid?: string;
+  method?: string;
   skipVerify: boolean;
   tfo: boolean;
+  mode?: string;
 }
 
 export interface DeployTarget {

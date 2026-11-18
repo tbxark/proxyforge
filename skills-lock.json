@@ -7,6 +7,13 @@
       "skillPath": "SKILL.md",
       "computedHash": "3c05428efd5b421b89950d8fc63e10ac11fa6deada0e72dfc4f46514c72391be"
     },
+    "review-forge": {
+      "source": "vikingmute/review-forge",
+      "commit": "743b2293251360b1cab645420190580d1bf49b53",
+      "sourceType": "github",
+      "skillPath": "SKILL.md",
+      "computedHash": "9a4c8ab311b35a190332fd3d584f629ae7e12d29318f97e4d4d89eff038982f3"
+    },
     "surge": {
       "source": "../../../../../Applications/Surge.app/Contents/Resources/Skills",
       "sourceType": "local",

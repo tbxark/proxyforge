@@ -178,8 +178,10 @@ func RunOperation(ctx context.Context, kind JobKind, result *graph.CompileResult
 			emit(JobEvent{Type: "step", Server: server, Step: step, Status: StepRunning})
 			changes, err := SyncFirewall(ctx, remote, deployment.Ports, mode, options.pruneUnmanaged())
 			if err != nil {
-				emit(JobEvent{Type: "step", Server: server, Step: step, Status: StepFailed, Detail: err.Error()})
-				return err
+				lines := append(append([]string{}, changes.Changes...), err.Error())
+				detail := strings.Join(lines, "\n")
+				emit(JobEvent{Type: "step", Server: server, Step: step, Status: StepFailed, Detail: detail})
+				return &DeployError{Message: detail, Err: err}
 			}
 			lines := append(append([]string{}, changes.Changes...), changes.Notes...)
 			status := StepOK
@@ -239,12 +241,12 @@ func RunOperation(ctx context.Context, kind JobKind, result *graph.CompileResult
 						return err
 					}
 				}
+				deployed = append(deployed, server)
 				if firewall {
 					if err := fw("firewall-prune", deploy.FirewallPrune); err != nil {
 						return err
 					}
 				}
-				deployed = append(deployed, server)
 			default:
 				for _, t := range deployment.Targets {
 					o := timing

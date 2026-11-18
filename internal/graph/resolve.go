@@ -2,6 +2,7 @@ package graph
 
 import (
 	"fmt"
+	"net/netip"
 	"path"
 	"regexp"
 	"slices"
@@ -199,6 +200,45 @@ func hasConnectionPoint(node *Node, output bool, handle string) bool {
 	return slices.Contains(points.out, handle)
 }
 
+var validFormats = []string{"singbox", "clash", "surge"}
+
+func canConnect(from *Node, sourceHandle string, to *Node, targetHandle string) bool {
+	switch from.Type {
+	case KindProxy:
+		switch sourceHandle {
+		case "deploy":
+			return (to.Type == KindServer || to.Type == KindDeployHub) && targetHandle == "in"
+		case "egress":
+			return (to.Type == KindDirect || to.Type == KindWarp || to.Type == KindRelay || to.Type == KindExitHub) && targetHandle == "in"
+		}
+	case KindDeployHub:
+		return sourceHandle == "out" && to.Type == KindServer && targetHandle == "in"
+	case KindExitHub:
+		return sourceHandle == "out" && (to.Type == KindDirect || to.Type == KindWarp || to.Type == KindRelay) && targetHandle == "in"
+	case KindRelay:
+		return sourceHandle == "members" && to.Type == KindServer && targetHandle == "member"
+	case KindServer:
+		return sourceHandle == "nodes" && (to.Type == KindSubscription || to.Type == KindSplit) && targetHandle == "in"
+	case KindSplit:
+		_, ok := splitKey(from, sourceHandle)
+		return ok && to.Type == KindSubscription && targetHandle == "in"
+	}
+	return false
+}
+
+func validHostRule(rule, base string) bool {
+	for _, m := range placeholder.FindAllStringSubmatch(rule, -1) {
+		if m[1] != "port" && m[1] != "protocol" {
+			return false
+		}
+	}
+	if strings.ContainsAny(placeholder.ReplaceAllString(rule, ""), "{}") {
+		return false
+	}
+	first := strings.Split(HostName(rule, base, "shadowsocks", 65535), ".")[0]
+	return hostLabelRe.MatchString(first) && len(first) <= 63
+}
+
 // Resolve turns the drawn graph into a plain per-server model: who runs what, on which ports, behind which exit.
 func Resolve(g *Graph) *Resolved {
 	r := &Resolved{SubscriptionSources: map[string][]SubscriptionSource{}}
@@ -212,18 +252,35 @@ func Resolve(g *Graph) *Resolved {
 	for _, n := range g.Nodes {
 		byID[n.ID] = n
 	}
-	// A hand-edited file can name a connection point that does not exist; such a wire is ignored, so say so.
+	// A hand-edited file can name a connection point that does not exist or join incompatible nodes; such a wire is ignored, so say so.
+	var validEdges []Edge
 	for _, e := range g.Edges {
-		if from := byID[e.Source]; from != nil && !hasConnectionPoint(from, true, e.SourceHandle) {
+		from, to := byID[e.Source], byID[e.Target]
+		if from == nil || to == nil {
+			warn("", "A wire joins %q and %q, and one of them does not exist; it is ignored", e.Source, e.Target)
+			continue
+		}
+		badHandle := false
+		if !hasConnectionPoint(from, true, e.SourceHandle) {
 			warn(from.ID, "A wire leaves this %s from %q, which is not one of its outputs; it is ignored", from.Type, e.SourceHandle)
+			badHandle = true
 		}
-		if to := byID[e.Target]; to != nil && !hasConnectionPoint(to, false, e.TargetHandle) {
+		if !hasConnectionPoint(to, false, e.TargetHandle) {
 			warn(to.ID, "A wire enters this %s at %q, which is not one of its inputs; it is ignored", to.Type, e.TargetHandle)
+			badHandle = true
 		}
+		if badHandle {
+			continue
+		}
+		if !canConnect(from, e.SourceHandle, to, e.TargetHandle) {
+			warn(from.ID, "A wire connects %s (%s) to %s (%s), which cannot be connected; it is ignored", from.Type, e.SourceHandle, to.Type, e.TargetHandle)
+			continue
+		}
+		validEdges = append(validEdges, e)
 	}
 	edgesFrom := func(id, handle string) []Edge {
 		var out []Edge
-		for _, e := range g.Edges {
+		for _, e := range validEdges {
 			if e.Source == id && e.SourceHandle == handle {
 				out = append(out, e)
 			}
@@ -232,7 +289,7 @@ func Resolve(g *Graph) *Resolved {
 	}
 	edgesTo := func(id, handle string) []Edge {
 		var out []Edge
-		for _, e := range g.Edges {
+		for _, e := range validEdges {
 			if e.Target == id && e.TargetHandle == handle {
 				out = append(out, e)
 			}
@@ -275,14 +332,21 @@ func Resolve(g *Graph) *Resolved {
 			wildcard, hasWildcard = strings.ToLower(data.Domain[2:]), true
 		}
 		id := Slug(data.Name)
-		if id == "" {
+		if strings.TrimSpace(data.Name) == "" {
 			fail(node.ID, "Server needs a name")
+		} else if id == "" {
+			fail(node.ID, "Server name %q needs at least one ASCII letter or digit", data.Name)
 		} else if seenServers[id] {
 			fail(node.ID, "Another server is also named %q", data.Name)
 		}
 		seenServers[id] = true
 		if data.IP == "" && data.Domain == "" {
 			fail(node.ID, "Set an IP or a domain")
+		}
+		if data.IP != "" {
+			if _, err := netip.ParseAddr(data.IP); err != nil {
+				fail(node.ID, "%q is not a valid IP address", data.IP)
+			}
 		}
 		if hasWildcard && !hostnameRe.MatchString(wildcard) {
 			fail(node.ID, "%q is not a valid wildcard domain (expected *.example.com)", data.Domain)
@@ -299,6 +363,8 @@ func Resolve(g *Graph) *Resolved {
 		for _, p := range []struct{ key, value string }{{"singboxPath", settings.ConfigPath}, {"certPath", settings.CertPath}, {"keyPath", settings.KeyPath}} {
 			if !strings.HasPrefix(p.value, "/") || strings.ContainsAny(p.value, "\x00\r\n") {
 				fail(node.ID, "%s must be an absolute path", p.key)
+			} else if strings.HasSuffix(p.value, "/") {
+				fail(node.ID, "%s must be a file path, not a directory", p.key)
 			}
 		}
 		if strings.ContainsAny(data.Dir, "\x00\r\n") {
@@ -313,6 +379,18 @@ func Resolve(g *Graph) *Resolved {
 	for _, node := range of(KindProxy) {
 		data := node.Proxy()
 		label := title(data.Protocol) + " node"
+		if !slices.Contains(clientProtocols, data.Protocol) && !IsLocal(data.Protocol) {
+			fail(node.ID, "Unknown protocol %q", data.Protocol)
+			continue
+		}
+		if strings.ContainsAny(data.Dir, "\x00\r\n") {
+			fail(node.ID, "%s: the output directory contains invalid characters", label)
+		}
+		for _, f := range data.Formats {
+			if !slices.Contains(validFormats, f) {
+				fail(node.ID, "%s: unknown output format %q", label, f)
+			}
+		}
 		ports := ParsePorts(data.Ports)
 		var firstBad *int
 		unique := map[int]bool{}
@@ -347,9 +425,17 @@ func Resolve(g *Graph) *Resolved {
 				fail(node.ID, "%s: %s is required", label, what)
 			}
 		}
-		// Snell v6 requires a PSK of 12 to 255 bytes.
-		if data.Protocol == "snell" && data.Password != "" && (len(data.Password) < 12 || len(data.Password) > 255) {
-			fail(node.ID, "%s: the PSK must be 12 to 255 bytes", label)
+		// Snell v6 requires a PSK of 12 to 255 bytes and optional pacing mode.
+		if data.Protocol == "snell" {
+			if data.Password != "" && (len(data.Password) < 12 || len(data.Password) > 255) {
+				fail(node.ID, "%s: the PSK must be 12 to 255 bytes", label)
+			}
+			if raw, ok := data.Options.Get("mode"); ok {
+				mode, isStr := raw.(string)
+				if !isStr || (mode != "" && !slices.Contains(snellModes, mode)) {
+					fail(node.ID, "%s: mode must be one of %s", label, strings.Join(snellModes, ", "))
+				}
+			}
 		}
 		if data.Protocol == "shadowsocks" {
 			if _, ok := shadowsocksKeyLength[data.Method]; !ok {
@@ -435,7 +521,7 @@ func Resolve(g *Graph) *Resolved {
 		if rule == "" {
 			rule = "{port}"
 		}
-		if server.HasWildcard && !hostLabelRe.MatchString(strings.Split(HostName(rule, server.WildcardBase, "x", 1), ".")[0]) {
+		if server.HasWildcard && !validHostRule(rule, server.WildcardBase) {
 			fail(server.Node.ID, "Host rule %q does not give a valid host name (use e.g. {port} or {protocol}-{port})", rule)
 		}
 		tags := map[string]bool{}
@@ -503,6 +589,18 @@ func Resolve(g *Graph) *Resolved {
 		}
 		if data.Name == "direct-out" || data.Name == "warp-out" {
 			fail(node.ID, "%q is reserved", data.Name)
+		}
+		if data.Mode != "urltest" && data.Mode != "selector" {
+			fail(node.ID, "Relay mode %q must be \"urltest\" or \"selector\"", data.Mode)
+		}
+		if len(data.Protocols) == 0 {
+			fail(node.ID, "Pick at least one protocol")
+		} else {
+			for _, p := range data.Protocols {
+				if !slices.Contains(clientProtocols, p) {
+					fail(node.ID, "Unknown protocol %q", p)
+				}
+			}
 		}
 		if len(edgesTo(node.ID, "in")) == 0 {
 			warn(node.ID, "No node uses this relay as its exit")
@@ -575,9 +673,10 @@ func Resolve(g *Graph) *Resolved {
 			warn(node.ID, "All servers connected to this group are disabled")
 		}
 		used := false
-		for _, e := range g.Edges {
+		for _, e := range validEdges {
 			if e.Source == node.ID {
 				used = true
+				break
 			}
 		}
 		if !used {
@@ -600,9 +699,21 @@ func Resolve(g *Graph) *Resolved {
 		groups[data.Group] = true
 		if len(data.Formats) == 0 {
 			fail(node.ID, "Pick at least one output format")
+		} else {
+			for _, f := range data.Formats {
+				if !slices.Contains(validFormats, f) {
+					fail(node.ID, "Unknown output format %q", f)
+				}
+			}
 		}
 		if len(data.Protocols) == 0 {
 			fail(node.ID, "Pick at least one protocol")
+		} else {
+			for _, p := range data.Protocols {
+				if !slices.Contains(clientProtocols, p) {
+					fail(node.ID, "Unknown protocol %q", p)
+				}
+			}
 		}
 		// A server wired directly contributes everything; through a split, only what falls into the wired output. Both can be mixed.
 		type contribution struct {

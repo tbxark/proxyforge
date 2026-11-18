@@ -6,6 +6,7 @@ import { InDrawer } from '@/features/graph/nodes/NodeShell.tsx';
 import { NODE_TYPES } from '@/features/graph/nodes/nodes.tsx';
 import { Field } from '@/shared/ui/fields.tsx';
 import { Input } from '@/shared/ui/input';
+import { Switch } from '@/shared/ui/switch';
 import type { FrameData } from '@/features/graph/model/index.ts';
 import { useGraphStore } from '@/features/graph/store/graph.ts';
 
@@ -19,7 +20,7 @@ function FrameForm({ id, data }: { id: string; data: FrameData }) {
       </Field>
       <label className="flex cursor-pointer items-center justify-between gap-2 text-xs">
         <span className="text-muted-foreground">Collapse member details</span>
-        <input type="checkbox" checked={data.collapsed} onChange={() => toggle(id)} />
+        <Switch checked={data.collapsed} onCheckedChange={() => toggle(id)} />
       </label>
     </div>
   );

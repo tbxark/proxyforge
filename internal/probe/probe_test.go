@@ -9,7 +9,9 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/adapter/certificate"
@@ -200,4 +202,40 @@ func serverContext(ctx context.Context) context.Context {
 	anytls.RegisterInbound(inbounds)
 	snell.RegisterInbound(inbounds)
 	return box.Context(ctx, inbounds, outboundRegistry(), endpoint.NewRegistry(), dnsTransports(), service.NewRegistry(), certificate.NewRegistry())
+}
+
+func TestNegativeTimeoutDefaultsAndRouteTimeoutErrorsDoNotClobberStage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	results, err := Run(context.Background(), []graph.ClientNode{node("A", "trojan", "ok.example.com", 443)}, Options{
+		URL:            "http://probe.test/generate_204",
+		TimeoutSeconds: -5,
+		Dial: func(ctx context.Context, _ graph.ClientNode, network, _ string) (net.Conn, error) {
+			deadline, ok := ctx.Deadline()
+			if !ok || time.Until(deadline) < 5*time.Second {
+				t.Errorf("negative TimeoutSeconds should default to 10s, got ok=%v rem=%v", ok, time.Until(deadline))
+			}
+			return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
+		},
+	})
+	if err != nil || len(results) != 1 || !results[0].OK {
+		t.Fatalf("unexpected probe results: %+v, err=%v", results, err)
+	}
+
+	var routeErrs sync.Map
+	recordRouteError(&routeErrs, "cancel", errors.Join(errors.New("wrapped"), context.Canceled))
+	recordRouteError(&routeErrs, "deadline", context.DeadlineExceeded)
+	recordRouteError(&routeErrs, "real", errors.New("connection refused"))
+	if _, ok := routeErrs.Load("cancel"); ok {
+		t.Error("context.Canceled should not be stored as route error")
+	}
+	if _, ok := routeErrs.Load("deadline"); ok {
+		t.Error("context.DeadlineExceeded should not be stored as route error")
+	}
+	if got, ok := routeErrs.Load("real"); !ok || got.(error).Error() != "connection refused" {
+		t.Errorf("real error = %v, %v", got, ok)
+	}
 }

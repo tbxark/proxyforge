@@ -86,6 +86,12 @@ func endpointName(proxy *DeployedProxy, endpoint *Endpoint) string {
 }
 
 func clientNode(proxy *DeployedProxy, endpoint *Endpoint) ClientNode {
+	var mode string
+	if proxy.Data.Protocol == "snell" {
+		if m := snellMode(proxy.Data); m != "default" {
+			mode = m
+		}
+	}
 	return ClientNode{
 		Name:       endpointName(proxy, endpoint),
 		ServerName: proxy.Server.Data.Name,
@@ -100,6 +106,7 @@ func clientNode(proxy *DeployedProxy, endpoint *Endpoint) ClientNode {
 		Method:     proxy.Data.Method,
 		SkipVerify: proxy.Server.Data.SkipVerify,
 		TFO:        proxy.Data.Protocol != "hysteria2",
+		Mode:       mode,
 	}
 }
 
@@ -293,8 +300,12 @@ func Compile(g *Graph) *CompileResult {
 		if len(groupNodes) == 0 && len(data.Extra) == 0 && len(sources) > 0 {
 			issues = append(issues, issue.Issue{Level: "warning", NodeID: sub.ID, Message: "No node matches what is connected to this subscription (check the exit the group output stands for)"})
 		}
-		for _, extra := range data.Extra {
-			track(extra.Name, "extra:"+sub.ID, sub.ID)
+		for i, extra := range data.Extra {
+			if strings.TrimSpace(extra.Name) == "" {
+				fail(sub.ID, "An extra node in %q has no name", data.Group)
+				continue
+			}
+			track(extra.Name, fmt.Sprintf("extra:%s:%d", sub.ID, i), sub.ID)
 		}
 		sortClientNodes(groupNodes)
 		// The same node in two subscriptions is one outbound. A second copy makes the probe's sing-box config reject a duplicate tag.

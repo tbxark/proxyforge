@@ -194,3 +194,29 @@ func TestSurgeRejectsACipherItDoesNotKnow(t *testing.T) {
 		t.Errorf("want a Surge cipher error, got %v", errorsOf(r))
 	}
 }
+
+func TestSurgeSubscriptionBatchPreservesMixedOrderAndUDPRelay(t *testing.T) {
+	nodes := []ClientNode{
+		{Name: "A-VLESS", Protocol: "vless", Host: "a.example.com", Port: 443, SNI: "a.example.com", UUID: testUUID},
+		{Name: "B-Trojan", Protocol: "trojan", Host: "b.example.com", Port: 8443, SNI: "b.example.com", Password: "pw"},
+		{Name: "C-VLESS", Protocol: "vless", Host: "c.example.com", Port: 444, SNI: "sub.c.example.com", UUID: testUUID, SkipVerify: true},
+		{Name: "D-Snell", Protocol: "snell", Host: "d.example.com", Port: 8300, Password: "0123456789abcdef", Mode: "unshaped"},
+		{Name: "E-VMess", Protocol: "vmess", Host: "e.example.com", Port: 8500, SNI: "e.example.com", UUID: testUUID},
+	}
+	out, err := SurgeSubscription(nodes, []ExtraNode{{Name: "Extra", Surge: "Extra = direct"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 7 || lines[0] != "[Proxy]" {
+		t.Fatalf("unexpected lines (%d):\n%s", len(lines), out)
+	}
+	if !strings.HasPrefix(lines[1], "A-VLESS = vless,") ||
+		!strings.HasPrefix(lines[2], "B-Trojan=trojan,") || !strings.HasSuffix(lines[2], ",udp-relay=true") ||
+		!strings.HasPrefix(lines[3], "C-VLESS = vless,") || !strings.Contains(lines[3], "sni=sub.c.example.com") ||
+		!strings.HasPrefix(lines[4], "D-Snell=snell,") ||
+		!strings.HasPrefix(lines[5], "E-VMess=vmess,") || !strings.HasSuffix(lines[5], ",udp-relay=true") ||
+		lines[6] != "Extra = direct" {
+		t.Fatalf("order/flags mismatch:\n%s", out)
+	}
+}

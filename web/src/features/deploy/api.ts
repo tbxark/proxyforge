@@ -1,4 +1,5 @@
 import type { JobEvent, JobKind, JobOptions } from './types.ts';
+import { readJson } from '@/shared/api/client.ts';
 
 export interface JobSummary {
   id: string;
@@ -13,9 +14,9 @@ export type StartResult = { id: string } | { error: string; issues?: Array<{ mes
 export async function startJob(kind: JobKind, options: JobOptions): Promise<StartResult> {
   try {
     const response = await fetch('/api/jobs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, options }) });
-    const body = await response.json() as { id?: string; error?: string; issues?: Array<{ message: string }> };
-    if (response.status === 202 && body.id) return { id: body.id };
-    return { error: body.error ?? `HTTP ${response.status}`, issues: body.issues };
+    const body = await readJson<{ id?: string; error?: string; issues?: Array<{ message: string }> }>(response);
+    if (response.status === 202 && body?.id) return { id: body.id };
+    return { error: body?.error ?? `HTTP ${response.status}`, issues: body?.issues };
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
   }
@@ -24,7 +25,8 @@ export async function startJob(kind: JobKind, options: JobOptions): Promise<Star
 export async function listJobs(): Promise<JobSummary[]> {
   try {
     const response = await fetch('/api/jobs', { cache: 'no-store' });
-    return response.ok ? await response.json() as JobSummary[] : [];
+    if (!response.ok) return [];
+    return (await readJson<JobSummary[]>(response)) ?? [];
   } catch {
     return [];
   }

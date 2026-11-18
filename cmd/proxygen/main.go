@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -45,7 +46,7 @@ generate: --out <dir> (default ~/.config/proxygen/out; without it, output nodes 
 configs:   --only <names> (config names or node ids; default: all)  --out <dir> (default: the file's "dir", or ~/.config/proxygen/out/configs)
           --offline (use the links as last fetched, no network)  --stdout
 doctor:   --remote (check selected servers over SSH)  --server <names>
-deploy:   --dry-run  --yes  --no-test  --no-firewall  --prune-unmanaged  --url <url>
+deploy:   --dry-run  --yes  --no-test  --no-firewall  --prune-unmanaged  --url <url>  --timeout <s>
 firewall: --dry-run  --yes  --prune-unmanaged
 test:     --node <names>  --url <url>  --timeout <s>  --verbose (log and timings of every node)
 rollback: --yes`
@@ -86,31 +87,66 @@ type options struct {
 }
 
 func parseFlags(command string, args []string) (*options, error) {
-	o := &options{}
+	o := &options{addr: "127.0.0.1:8787", timeout: 10}
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
+	fs.SetOutput(io.Discard)
 	fs.Usage = func() {}
-	fs.StringVar(&o.graph, "graph", "", "")
-	fs.StringVar(&o.out, "out", "", "")
-	fs.StringVar(&o.server, "server", "", "")
-	fs.StringVar(&o.node, "node", "", "")
-	fs.StringVar(&o.url, "url", "", "")
-	fs.StringVar(&o.addr, "addr", "127.0.0.1:8787", "")
-	fs.StringVar(&o.configs, "configs", "", "")
-	fs.StringVar(&o.only, "only", "", "")
-	fs.BoolVar(&o.stdout, "stdout", false, "")
-	fs.BoolVar(&o.offline, "offline", false, "")
-	fs.BoolVar(&o.verbose, "verbose", false, "")
-	fs.BoolVar(&o.verbose, "v", false, "")
-	fs.IntVar(&o.timeout, "timeout", 10, "")
-	fs.BoolVar(&o.yes, "yes", false, "")
-	fs.BoolVar(&o.yes, "y", false, "")
-	fs.BoolVar(&o.dryRun, "dry-run", false, "")
-	fs.BoolVar(&o.noTest, "no-test", false, "")
-	fs.BoolVar(&o.noFirewall, "no-firewall", false, "")
-	fs.BoolVar(&o.prune, "prune-unmanaged", false, "")
-	fs.BoolVar(&o.open, "open", false, "")
-	fs.BoolVar(&o.remote, "remote", false, "")
+	switch command {
+	case "serve":
+		fs.StringVar(&o.graph, "graph", "", "")
+		fs.StringVar(&o.configs, "configs", "", "")
+		fs.StringVar(&o.addr, "addr", "127.0.0.1:8787", "")
+		fs.BoolVar(&o.open, "open", false, "")
+	case "generate":
+		fs.StringVar(&o.graph, "graph", "", "")
+		fs.StringVar(&o.out, "out", "", "")
+	case "configs":
+		fs.StringVar(&o.configs, "configs", "", "")
+		fs.StringVar(&o.only, "only", "", "")
+		fs.StringVar(&o.out, "out", "", "")
+		fs.BoolVar(&o.offline, "offline", false, "")
+		fs.BoolVar(&o.stdout, "stdout", false, "")
+	case "doctor":
+		fs.StringVar(&o.graph, "graph", "", "")
+		fs.BoolVar(&o.remote, "remote", false, "")
+		fs.StringVar(&o.server, "server", "", "")
+	case "deploy":
+		fs.StringVar(&o.graph, "graph", "", "")
+		fs.StringVar(&o.server, "server", "", "")
+		fs.BoolVar(&o.dryRun, "dry-run", false, "")
+		fs.BoolVar(&o.yes, "yes", false, "")
+		fs.BoolVar(&o.yes, "y", false, "")
+		fs.BoolVar(&o.noTest, "no-test", false, "")
+		fs.BoolVar(&o.noFirewall, "no-firewall", false, "")
+		fs.BoolVar(&o.prune, "prune-unmanaged", false, "")
+		fs.StringVar(&o.url, "url", "", "")
+		fs.IntVar(&o.timeout, "timeout", 10, "")
+	case "firewall":
+		fs.StringVar(&o.graph, "graph", "", "")
+		fs.StringVar(&o.server, "server", "", "")
+		fs.BoolVar(&o.dryRun, "dry-run", false, "")
+		fs.BoolVar(&o.yes, "yes", false, "")
+		fs.BoolVar(&o.yes, "y", false, "")
+		fs.BoolVar(&o.prune, "prune-unmanaged", false, "")
+	case "test":
+		fs.StringVar(&o.graph, "graph", "", "")
+		fs.StringVar(&o.server, "server", "", "")
+		fs.StringVar(&o.node, "node", "", "")
+		fs.StringVar(&o.url, "url", "", "")
+		fs.IntVar(&o.timeout, "timeout", 10, "")
+		fs.BoolVar(&o.verbose, "verbose", false, "")
+		fs.BoolVar(&o.verbose, "v", false, "")
+	case "rollback":
+		fs.StringVar(&o.graph, "graph", "", "")
+		fs.StringVar(&o.server, "server", "", "")
+		fs.BoolVar(&o.dryRun, "dry-run", false, "")
+		fs.BoolVar(&o.yes, "yes", false, "")
+		fs.BoolVar(&o.yes, "y", false, "")
+	case "status":
+		fs.StringVar(&o.graph, "graph", "", "")
+		fs.StringVar(&o.server, "server", "", "")
+	case "path":
+	}
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}
@@ -125,7 +161,7 @@ func dispatch(ctx context.Context, command string, args []string) error {
 	case "bundle":
 		return bundleCommand(ctx, args)
 	case "backup":
-		return backupCommand(ctx, args)
+		return backupCommand(args)
 	}
 	switch command {
 	case "serve", "generate", "configs", "deploy", "firewall", "test", "rollback", "status", "path", "doctor":
@@ -155,10 +191,15 @@ func dispatch(ctx context.Context, command string, args []string) error {
 	case "serve":
 		return serve(ctx, graphPath, o)
 	case "doctor":
-		if err := doctor(home, graphPath); err != nil || !o.remote {
+		result, err := doctor(home, graphPath)
+		if err != nil || !o.remote {
 			return err
 		}
-		return doctorRemote(ctx, graphPath, splitList(o.server), ops.SSH)
+		if result == nil {
+			fmt.Println("Remote checks skipped: graph file not created yet.")
+			return nil
+		}
+		return doctorRemoteResult(ctx, result, splitList(o.server), ops.SSH)
 	}
 	configsPath := o.configs
 	if configsPath == "" {

@@ -14,13 +14,16 @@ export async function loadConfigs(): Promise<ConfigsLoad> {
 
 export type ConfigsSave = { kind: 'saved'; revision: string } | { kind: 'conflict'; revision: string } | { kind: 'error'; error: string };
 
-export async function saveConfigs(set: ConfigSet, baseRevision: string): Promise<ConfigsSave> {
-  const result = await saveDocument<{ revision?: string; error?: string }>('/api/configs', { state: set, baseRevision });
+export async function saveConfigs(set: ConfigSet, baseRevision: string, allowEmpty = false): Promise<ConfigsSave> {
+  const result = await saveDocument<{ revision?: string; error?: string }>('/api/configs', { state: set, baseRevision, allowEmpty });
   return result.kind === 'saved' ? { kind: 'saved', revision: result.revision } : result;
 }
 
 /** Renders the configs as edited (saved or not). `refresh` fetches the links again instead of using what was kept. */
 export const compileConfigs = (set: ConfigSet, refresh = false) => post<ConfigsRender>('/api/configs/compile', { state: set, refresh });
+
+/** Normalises a configs file the user picked: defaults filled, unknown fields dropped, or an error saying what is wrong. */
+export const parseImportedConfigs = (text: string) => post<ConfigSet>('/api/configs/parse', text);
 
 /** Renders one template with its defaults, before anything is wired. */
 export const previewTemplate = (set: ConfigSet, template: string, refresh = false) => post<ConfigsRender>('/api/configs/preview', { state: set, template, refresh });

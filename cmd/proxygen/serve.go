@@ -4,16 +4,23 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"time"
 
 	"github.com/tbxark/proxy/internal/server"
 	"github.com/tbxark/proxy/internal/webui"
 )
 
 func serve(ctx context.Context, graphPath string, o *options) error {
+	return serveWith(ctx, graphPath, o, os.Stdout)
+}
+
+func serveWith(ctx context.Context, graphPath string, o *options, stdout io.Writer) error {
 	ui, _ := webui.Dist()
 	configsPath := o.configs
 	if configsPath != "" {
@@ -22,22 +29,33 @@ func serve(ctx context.Context, graphPath string, o *options) error {
 			return err
 		}
 	}
-	handler := server.New(server.Options{StatePath: graphPath, ConfigsPath: configsPath, UI: ui, AllowedHosts: []string{o.addr}})
 	listener, err := net.Listen("tcp", o.addr)
 	if err != nil {
 		return err
 	}
+	handler := server.New(server.Options{
+		StatePath:    graphPath,
+		ConfigsPath:  configsPath,
+		UI:           ui,
+		AllowedHosts: []string{o.addr, listener.Addr().String()},
+	})
 	url := "http://" + listener.Addr().String() + "/"
-	fmt.Println("Web UI:     ", url)
-	fmt.Println("Graph file: ", graphPath, " (edit it by hand or in the UI; changes sync both ways)")
+	fmt.Fprintln(stdout, "Web UI:     ", url)
+	fmt.Fprintln(stdout, "Graph file: ", graphPath, " (edit it by hand or in the UI; changes sync both ways)")
 	if ui == nil {
-		fmt.Println("Note: this binary has no web UI built in; run \"make install\", or use \"make dev\" for development.")
+		fmt.Fprintln(stdout, "Note: this binary has no web UI built in; run \"make install\", or use \"make dev\" for development.")
 	}
 	if o.open {
 		openBrowser(url)
 	}
 	srv := server.Listen(handler)
-	go func() { <-ctx.Done(); _ = srv.Shutdown(context.Background()) }()
+	srv.BaseContext = func(net.Listener) context.Context { return ctx }
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdownCtx)
+	}()
 	if err := srv.Serve(listener); err != nil && !errors.Is(err, server.ErrClosed) {
 		return err
 	}

@@ -12,20 +12,28 @@ import (
 func TestDoctorGraphStates(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "graph.json")
-	if err := doctor(dir, path); err != nil {
-		t.Fatalf("missing graph should be a first-run state: %v", err)
+	if res, err := doctor(dir, path); err != nil || res != nil {
+		t.Fatalf("missing graph should be a first-run state: %v, %v", res, err)
 	}
 	if err := os.WriteFile(path, []byte("not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := doctor(dir, path); err == nil {
+	if _, err := doctor(dir, path); err == nil {
 		t.Fatal("invalid graph should return an error")
 	}
 	if err := os.WriteFile(path, []byte(`{"version":2,"nodes":[],"edges":[]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := doctor(dir, path); err != nil {
-		t.Fatalf("empty valid graph: %v", err)
+	if res, err := doctor(dir, path); err != nil || res == nil {
+		t.Fatalf("empty valid graph: %v, %v", res, err)
+	}
+}
+
+func TestDoctorRemoteSkipsMissingGraphWithoutError(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PROXYGEN_HOME", dir)
+	if code := run(context.Background(), []string{"doctor", "--remote"}); code != 0 {
+		t.Fatalf("doctor --remote with missing graph exited %d, want 0", code)
 	}
 }
 

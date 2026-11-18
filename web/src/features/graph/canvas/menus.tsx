@@ -1,6 +1,6 @@
 import { PanelRight, BoxSelect, Copy, Eye, EyeOff, FolderTree, Grid3x3, Group, Maximize, MousePointerSquareDashed, Plus, Redo2, Rocket, Scissors, Trash2, Undo2, Ungroup, Unplug, Save } from 'lucide-react';
 import { toast } from 'sonner';
-import type { FrameData, NodeKind, ServerData, SubscriptionData } from '@/features/graph/model/index.ts';
+import type { FrameData, NodeKind, ProxyData, ServerData, SubscriptionData } from '@/features/graph/model/index.ts';
 import { writeFiles } from '@/features/graph/api.ts';
 import { groupableCategories } from '@/features/graph/store/frames.ts';
 import { layoutTargets, toGraph, useGraphStore } from '@/features/graph/store/graph.ts';
@@ -84,6 +84,12 @@ export function nodeMenu(x: number, y: number, id: string): MenuState | undefine
     specific.push({ label: server.enabled ? 'Disable this server' : 'Enable this server', icon: server.enabled ? <EyeOff /> : <Eye />, onSelect: () => store.updateData(id, { enabled: !server.enabled }) });
     if (server.ssh.trim() && server.generate && server.enabled) specific.push({ label: 'Deploy this server…', icon: <Rocket />, onSelect: () => useUiStore.getState().openDeploy([server.name]) });
     if (server.dir.trim()) specific.push({ label: 'Write config file', icon: <Save />, onSelect: () => void writeNode(id) });
+  }
+  if (node.type === 'proxy') {
+    const proxy = data as unknown as ProxyData;
+    if (proxy.dir?.trim() && (proxy.formats?.length ?? 0) > 0) {
+      specific.push({ label: 'Write proxy file', icon: <Save />, onSelect: () => void writeNode(id) });
+    }
   }
   if (node.type === 'subscription' && (data as unknown as SubscriptionData).dir.trim()) specific.push({ label: 'Write subscription file', icon: <Save />, onSelect: () => void writeNode(id) });
   if (isFrame) {

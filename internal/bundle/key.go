@@ -3,7 +3,7 @@ package bundle
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json/v2"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -70,10 +70,13 @@ func MissingTokens(key Key, dir string) ([]string, error) {
 	return missing, nil
 }
 
-// specificFor returns the token of the longest prefix that name starts with.
+// specificFor returns the token of the longest non-empty prefix that name starts with.
 func (k Key) specificFor(name string) (string, bool) {
 	best := ""
-	for prefix := range k.SpecificToken {
+	for prefix, token := range k.SpecificToken {
+		if token == "" {
+			continue
+		}
 		if strings.HasPrefix(name, prefix) && len(prefix) > len(best) {
 			best = prefix
 		}
@@ -109,10 +112,11 @@ func writeKey(path string, key Key) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	data, err := json.Marshal(key, json.Deterministic(true))
+	data, err := json.MarshalIndent(key, "", "  ")
 	if err != nil {
 		return err
 	}
+	data = append(data, '\n')
 	// The whole file is written beside the destination and linked into place. A short write never leaves a key.json that later loads refuse to replace.
 	temp, err := os.CreateTemp(filepath.Dir(path), ".key-*.tmp")
 	if err != nil {
@@ -124,7 +128,7 @@ func writeKey(path string, key Key) error {
 		temp.Close()
 		return err
 	}
-	if _, err := temp.Write(append(data, '\n')); err != nil {
+	if _, err := temp.Write(data); err != nil {
 		temp.Close()
 		return err
 	}

@@ -1,11 +1,14 @@
 package bundle
 
 import (
-	"encoding/json/v2"
+	"encoding/json"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
+
+	"github.com/tbxark/proxy/internal/jsonobj"
 )
 
 // Pack encrypts the folder dir. Each file is keyed by its slash-separated path
@@ -30,7 +33,7 @@ func Pack(dir string, key Key) (text string, files []string, err error) {
 		}
 		entries[name] = content
 	}
-	body, err := json.Marshal(entries, json.Deterministic(true))
+	body, err := jsonobj.Compact(entries)
 	if err != nil {
 		return "", nil, err
 	}
@@ -41,15 +44,21 @@ func Pack(dir string, key Key) (text string, files []string, err error) {
 	return text, names, nil
 }
 
-// Files returns the regular files under dir, sorted, as slash-separated paths. Symlinks are followed and .DS_Store
-// files are skipped.
+// Files returns the regular files under dir, sorted, as slash-separated paths. Symlinks are followed and hidden files
+// and directories (such as .DS_Store or .git) are skipped.
 func Files(dir string) ([]string, error) {
 	var names []string
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() || d.Name() == ".DS_Store" {
+		if path != dir && strings.HasPrefix(d.Name(), ".") {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
 			return nil
 		}
 		info, err := os.Stat(path)

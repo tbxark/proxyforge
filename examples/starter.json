@@ -59,7 +59,11 @@
           "trojan",
           "hysteria2",
           "anytls",
-          "snell"
+          "snell",
+          "vless",
+          "vmess",
+          "shadowsocks",
+          "tuic"
         ],
         "extra": [],
         "dir": "",

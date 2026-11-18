@@ -36,14 +36,15 @@ func renderConfigs(ctx context.Context, configsPath, cacheDir string, o *options
 	for _, i := range result.Issues {
 		fmt.Fprintf(os.Stderr, "%s %s\n", strings.ToUpper(i.Level), i.Message)
 	}
+	if result.HasErrors() {
+		if o.stdout {
+			return errors.New("some configs have problems; nothing was printed")
+		}
+		return errors.New("some configs have problems; nothing was written")
+	}
 	if o.stdout {
 		for _, out := range result.Outputs {
-			if out.Error == "" {
-				fmt.Printf("# ---- %s (%s)\n%s", out.Name, out.Path, out.Content)
-			}
-		}
-		if result.HasErrors() {
-			return errors.New("some configs have problems; nothing was printed for them")
+			fmt.Printf("# ---- %s (%s)\n%s", out.Name, out.Path, out.Content)
 		}
 		return nil
 	}
@@ -57,11 +58,5 @@ func renderConfigs(ctx context.Context, configsPath, cacheDir string, o *options
 	for _, path := range written {
 		fmt.Println("wrote", path)
 	}
-	if err != nil {
-		return err
-	}
-	if result.HasErrors() {
-		return errors.New("some configs have problems; nothing was written")
-	}
-	return nil
+	return err
 }

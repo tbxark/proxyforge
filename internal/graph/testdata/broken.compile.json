@@ -224,6 +224,11 @@
       "level": "warning",
       "nodeId": "subscription-30",
       "message": "No node matches what is connected to this subscription (check the exit the group output stands for)"
+    },
+    {
+      "level": "error",
+      "nodeId": "subscription-31",
+      "message": "Node name \"dup\" is used twice (extra:subscription-31:0 and extra:subscription-31:1); client configs need unique names"
     }
   ],
   "files": [],

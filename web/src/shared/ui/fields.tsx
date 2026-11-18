@@ -35,31 +35,48 @@ export function Advanced({ title = 'Advanced', children }: { title?: string; chi
 }
 
 /** JSON text area; invalid JSON is flagged and not committed. */
-export function JsonField({ label, value, onChange, rows = 4, hint }: { label: string; value: unknown; onChange: (value: unknown) => void; rows?: number; hint?: string }) {
+export function JsonField({ label, value, onChange, validate, rows = 4, hint }: { label: string; value: unknown; onChange: (value: unknown) => void; validate?: (value: unknown) => string; rows?: number; hint?: string }) {
   const formatted = value === undefined ? '' : JSON.stringify(value, null, 2);
   const [text, setText] = useState(formatted);
   const [error, setError] = useState('');
+  const [interacted, setInteracted] = useState(false);
+  const errorId = `${useId()}-error`;
   useEffect(() => {
     setText(formatted);
     setError('');
   }, [formatted]);
   const commit = () => {
+    setInteracted(true);
     if (text.trim() === '') {
       setError('');
       onChange(undefined);
       return;
     }
     try {
-      onChange(JSON.parse(text));
+      const parsed = JSON.parse(text);
+      const invalid = validate?.(parsed) ?? '';
+      if (invalid) {
+        setError(invalid);
+        return;
+      }
       setError('');
+      onChange(parsed);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(`Invalid JSON: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
   return (
     <Field label={label} hint={hint}>
-      <Textarea rows={rows} value={text} spellCheck={false} onChange={event => setText(event.target.value)} onBlur={commit} />
-      {error && <p className="text-[11px] text-red-400">Invalid JSON: {error}</p>}
+      <Textarea
+        rows={rows}
+        value={text}
+        spellCheck={false}
+        aria-invalid={interacted && error !== '' ? 'true' : 'false'}
+        aria-describedby={error ? errorId : undefined}
+        onChange={event => setText(event.target.value)}
+        onBlur={commit}
+      />
+      {error && <p id={errorId} className="text-[11px] text-red-400">{error}</p>}
     </Field>
   );
 }
@@ -70,9 +87,11 @@ export function JsonField({ label, value, onChange, rows = 4, hint }: { label: s
  */
 export function CommitInput({ value, onCommit, validate, className, ...props }: { value: string; onCommit: (value: string) => void; validate?: (value: string) => string } & Omit<ComponentProps<typeof Input>, 'value' | 'onChange' | 'onBlur'>) {
   const [draft, setDraft] = useState(value);
+  const [interacted, setInteracted] = useState(false);
   useEffect(() => setDraft(value), [value]);
   const error = validate?.(draft) ?? '';
   const commit = () => {
+    setInteracted(true);
     if (!error && draft !== value) onCommit(draft);
   };
   return (
@@ -80,7 +99,7 @@ export function CommitInput({ value, onCommit, validate, className, ...props }: 
       {...props}
       className={cn(error && 'border-red-500/60', className)}
       title={error || props.title}
-      aria-invalid={error !== ''}
+      aria-invalid={interacted && error !== '' ? 'true' : 'false'}
       value={draft}
       onChange={e => setDraft(e.target.value)}
       onBlur={commit}

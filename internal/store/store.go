@@ -122,18 +122,23 @@ var ErrRender = errors.New("config did not render")
 // WriteConfigOutputs puts the rendered configs in dir. Nothing is written when one of them failed to render, so a
 // half-broken set never replaces good files.
 func WriteConfigOutputs(outputs []configs.ConfigOutput, dir string) ([]string, error) {
-	for _, o := range outputs {
+	targets := make([]string, len(outputs))
+	for i, o := range outputs {
 		if o.Error != "" {
 			return nil, fmt.Errorf("%s: %s: %w", o.Name, o.Error, ErrRender)
 		}
+		target, err := safeJoin(dir, o.Path)
+		if err != nil {
+			return nil, err
+		}
+		targets[i] = target
 	}
 	written := []string{}
-	for _, o := range outputs {
-		target := filepath.Join(dir, filepath.FromSlash(o.Path))
-		if err := writeFile(target, o.Content); err != nil {
+	for i, o := range outputs {
+		if err := writeFile(targets[i], o.Content); err != nil {
 			return written, err
 		}
-		written = append(written, target)
+		written = append(written, targets[i])
 	}
 	return written, nil
 }

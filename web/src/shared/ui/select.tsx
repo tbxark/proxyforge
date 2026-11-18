@@ -15,6 +15,7 @@ export function Select<T extends string>({ value, options, onValueChange, classN
     <SelectPrimitive.Root value={value} onValueChange={v => onValueChange(v as T)}>
       <SelectPrimitive.Trigger
         id={id ?? field?.id}
+        aria-labelledby={id ? undefined : field?.labelId}
         data-slot="select-trigger"
         className={cn(
           'flex h-8 w-full items-center justify-between gap-2 rounded-md border border-input bg-transparent px-2.5 text-base shadow-xs transition-colors focus-visible:border-ring focus-visible:ring-[2px] focus-visible:ring-ring/50 focus-visible:outline-none data-[placeholder]:text-muted-foreground sm:text-xs',

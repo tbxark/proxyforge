@@ -32,30 +32,52 @@ func (s *server) putConfigs(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		State        json.RawMessage `json:"state"`
 		BaseRevision string          `json:"baseRevision"`
+		AllowEmpty   bool            `json:"allowEmpty"`
 	}
 	if err := json.Unmarshal(body, &req); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
+	s.mu.Lock()
 	if current := store.Revision(s.ConfigsPath); req.BaseRevision != current {
+		s.mu.Unlock()
 		send(w, http.StatusConflict, map[string]any{"error": "the file changed on disk", "revision": current})
 		return
 	}
 	set, err := configs.ParseConfigs(req.State)
 	if err != nil {
+		s.mu.Unlock()
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
 	// The file holds every template and link: a page that lost its state must not replace them with nothing.
-	if current, err := store.ReadConfigs(s.ConfigsPath); err == nil && len(set.Templates) == 0 && len(set.Nodes) == 0 && (len(current.Templates) > 0 || len(current.Nodes) > 0) {
+	if current, err := store.ReadConfigs(s.ConfigsPath); err == nil && len(set.Templates) == 0 && len(set.Nodes) == 0 && (len(current.Templates) > 0 || len(current.Nodes) > 0) && !req.AllowEmpty {
+		s.mu.Unlock()
 		send(w, http.StatusUnprocessableEntity, map[string]any{"error": "refusing to replace a configs file that has content with an empty one"})
 		return
 	}
 	if err := store.WriteConfigs(s.ConfigsPath, set); err != nil {
+		s.mu.Unlock()
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	send(w, http.StatusOK, map[string]any{"revision": store.Revision(s.ConfigsPath)})
+	rev := store.Revision(s.ConfigsPath)
+	s.mu.Unlock()
+	send(w, http.StatusOK, map[string]any{"revision": rev})
+}
+
+// parseConfigs normalises a configs file the user picked (import): defaults filled, unknown fields dropped.
+func (s *server) parseConfigs(w http.ResponseWriter, r *http.Request) {
+	body, ok := readJSON(w, r)
+	if !ok {
+		return
+	}
+	set, err := configs.ParseConfigs(body)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	send(w, http.StatusOK, set)
 }
 
 // configsRequest is the set the UI is editing right now (not yet saved), and what to do with it.

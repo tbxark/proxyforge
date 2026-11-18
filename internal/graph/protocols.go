@@ -29,6 +29,20 @@ var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]
 // surgeShadowsocksCiphers are the ciphers Surge's ss line takes; it rejects the rest, e.g. 2022-blake3-chacha20-poly1305.
 var surgeShadowsocksCiphers = []string{"aes-128-gcm", "aes-256-gcm", "chacha20-ietf-poly1305", "2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm"}
 
+var snellModes = []string{"default", "unshaped", "unsafe-raw"}
+
+func snellMode(data *ProxyData) string {
+	if data == nil {
+		return "default"
+	}
+	if raw, ok := data.Options.Get("mode"); ok {
+		if mode, ok := raw.(string); ok && mode != "" {
+			return mode
+		}
+	}
+	return "default"
+}
+
 // usesUUID reports whether the protocol identifies its users by UUID.
 func usesUUID(protocol string) bool {
 	return protocol == "vless" || protocol == "vmess" || protocol == "tuic"

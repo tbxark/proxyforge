@@ -14,7 +14,7 @@ import (
 )
 
 // doctor is read-only: remote connectivity and credentials are checked at deploy time.
-func doctor(home, graphPath string) error {
+func doctor(home, graphPath string) (*graph.CompileResult, error) {
 	fmt.Printf("Configuration directory: %s\nGraph: %s\n", home, graphPath)
 	if _, err := exec.LookPath("ssh"); err != nil {
 		fmt.Println("SSH: not found (needed for remote deployment)")
@@ -28,24 +28,24 @@ func doctor(home, graphPath string) error {
 	}
 	if _, err := os.Stat(graphPath); os.IsNotExist(err) {
 		fmt.Println("Graph: not created yet; run proxygen serve to get started")
-		return nil
+		return nil, nil
 	} else if err != nil {
-		return fmt.Errorf("check graph: %w", err)
+		return nil, fmt.Errorf("check graph: %w", err)
 	}
 	g, err := store.Read(graphPath)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	result := graph.Compile(g)
 	for _, issue := range result.Issues {
 		fmt.Printf("%s: %s\n", issue.Level, issue.Message)
 	}
 	if result.HasErrors() {
-		return fmt.Errorf("graph has errors; fix them before generation or deployment")
+		return nil, fmt.Errorf("graph has errors; fix them before generation or deployment")
 	}
 	fmt.Println("Graph: valid")
 	fmt.Println("Local checks complete. Use --remote to check deployment prerequisites over SSH.")
-	return nil
+	return result, nil
 }
 
 // doctorRemote checks the selected deployments without changing remote state.
@@ -58,6 +58,10 @@ func doctorRemote(ctx context.Context, graphPath string, servers []string, conne
 	if result.HasErrors() {
 		return fmt.Errorf("graph has errors; fix them before checking servers")
 	}
+	return doctorRemoteResult(ctx, result, servers, connect)
+}
+
+func doctorRemoteResult(ctx context.Context, result *graph.CompileResult, servers []string, connect func(string) ops.Remote) error {
 	plan, err := ops.SelectDeployments(result, servers)
 	if err != nil {
 		return err

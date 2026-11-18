@@ -85,18 +85,35 @@ func PlanConfigs(set *ConfigSet, only []string) *ConfigPlan {
 	fail := func(nodeID, format string, args ...any) {
 		plan.Issues = append(plan.Issues, issue.Issue{Level: "error", NodeID: nodeID, Message: fmt.Sprintf(format, args...)})
 	}
+	failJob := func(j *job, format string, args ...any) {
+		msg := fmt.Sprintf(format, args...)
+		plan.Issues = append(plan.Issues, issue.Issue{Level: "error", NodeID: j.node.ID, Message: msg})
+		j.problems = append(j.problems, msg)
+	}
 
 	jobs := map[string]*job{}
+	selected := map[string]*job{}
 	for _, n := range set.Nodes {
 		if d, ok := n.Data.(*ConfigData); ok {
-			jobs[n.ID] = &job{node: n, data: d, tpl: templates[d.Template], wired: map[string]*ConfigNode{}}
+			j := &job{node: n, data: d, tpl: templates[d.Template], wired: map[string]*ConfigNode{}}
+			jobs[n.ID] = j
+			if len(only) == 0 || slices.Contains(only, d.Name) || slices.Contains(only, n.ID) {
+				selected[n.ID] = j
+			}
 		}
 	}
 	for _, e := range set.Edges {
 		source, target := nodes[e.Source], jobs[e.Target]
+		if len(only) > 0 && selected[e.Target] == nil {
+			continue
+		}
 		switch {
 		case source == nil || nodes[e.Target] == nil:
-			fail("", "A wire joins %q and %q, and one of them does not exist", e.Source, e.Target)
+			if target != nil {
+				failJob(target, "A wire joins %q and %q, and one of them does not exist", e.Source, e.Target)
+			} else {
+				fail("", "A wire joins %q and %q, and one of them does not exist", e.Source, e.Target)
+			}
 			continue
 		case target == nil:
 			fail(e.Target, "%s is wired into %s, which is not a config", source.title(), nodes[e.Target].title())
@@ -106,7 +123,7 @@ func PlanConfigs(set *ConfigSet, only []string) *ConfigPlan {
 		}
 		slot, ok := target.tpl.slot(e.TargetHandle)
 		if !ok {
-			fail(e.Target, "%s: template %q has no slot %q", target.node.title(), target.tpl.Name, e.TargetHandle)
+			failJob(target, "%s: template %q has no slot %q", target.node.title(), target.tpl.Name, e.TargetHandle)
 			continue
 		}
 		var have string
@@ -114,7 +131,7 @@ func PlanConfigs(set *ConfigSet, only []string) *ConfigPlan {
 		case *LinkData:
 			have = SlotLink
 			if slot.Kind == SlotLink && d.Format != slot.Format {
-				fail(e.Target, "%s: slot %q wants a %s link, and %s is a %s link", target.node.title(), slot.Name, slot.Format, source.title(), d.Format)
+				failJob(target, "%s: slot %q wants a %s link, and %s is a %s link", target.node.title(), slot.Name, slot.Format, source.title(), d.Format)
 				continue
 			}
 		case *RulesData:
@@ -122,15 +139,15 @@ func PlanConfigs(set *ConfigSet, only []string) *ConfigPlan {
 		case *TextData:
 			have = SlotText
 		default:
-			fail(e.Target, "%s: %s has no output to wire", target.node.title(), source.title())
+			failJob(target, "%s: %s has no output to wire", target.node.title(), source.title())
 			continue
 		}
 		if have != slot.Kind {
-			fail(e.Target, "%s: slot %q takes %s, and %s is %s", target.node.title(), slot.Name, slot.Kind, source.title(), have)
+			failJob(target, "%s: slot %q takes %s, and %s is %s", target.node.title(), slot.Name, slot.Kind, source.title(), have)
 			continue
 		}
 		if prev := target.wired[slot.Name]; prev != nil {
-			fail(e.Target, "%s: slot %q has two wires (%s and %s)", target.node.title(), slot.Name, prev.title(), source.title())
+			failJob(target, "%s: slot %q has two wires (%s and %s)", target.node.title(), slot.Name, prev.title(), source.title())
 			continue
 		}
 		target.wired[slot.Name] = source
@@ -138,8 +155,8 @@ func PlanConfigs(set *ConfigSet, only []string) *ConfigPlan {
 
 	outs := map[string]string{}
 	for _, n := range set.Nodes {
-		j := jobs[n.ID]
-		if j == nil || (len(only) > 0 && !slices.Contains(only, j.data.Name) && !slices.Contains(only, n.ID)) {
+		j := selected[n.ID]
+		if j == nil {
 			continue
 		}
 		if j.tpl == nil {
@@ -334,8 +351,8 @@ func stripNoise(s string) string {
 	var b strings.Builder
 	for _, r := range s {
 		switch {
-		case unicode.IsSpace(r), r == 0xFEFF, r == 0xFE0F:
-		case r >= 0x2011 && r <= 0x27BF, r >= 0xE000 && r <= 0xF8FF, r >= 0x1F000 && r <= 0x1F7FF, r >= 0x1F900 && r <= 0x1F9FF:
+		case unicode.IsSpace(r), r == 0xFEFF, r == 0xFE0E, r == 0xFE0F, r == 0x200C, r == 0x200D, r == 0x20E3:
+		case r >= 0x2011 && r <= 0x27BF, r >= 0xE000 && r <= 0xF8FF, r >= 0x1F000 && r <= 0x1FAFF, r >= 0xE0000 && r <= 0xE007F:
 		default:
 			b.WriteRune(r)
 		}

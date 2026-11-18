@@ -1,5 +1,5 @@
 import { Copy, Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/shared/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/shared/ui/dialog';
@@ -18,20 +18,23 @@ function useTemplatePreview(name: string, key: string) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const wantRefresh = useRef(false);
   const status = useConfigsStore(s => s.status);
   useEffect(() => {
     if (status !== 'ready' || !name) return;
     let current = true;
+    const force = wantRefresh.current;
+    wantRefresh.current = false;
     setBusy(true);
     const timer = setTimeout(() => {
-      previewTemplate(toFile(useConfigsStore.getState()), name, refresh > 0).then(
+      previewTemplate(toFile(useConfigsStore.getState()), name, force).then(
         (result) => { if (current) { setPreview(result); setError(''); setBusy(false); } },
         (reason) => { if (current) { setError(reason instanceof Error ? reason.message : String(reason)); setBusy(false); } },
       );
     }, 400);
     return () => { current = false; clearTimeout(timer); };
   }, [name, key, refresh, status]);
-  return { preview, error, busy, refetch: () => setRefresh(n => n + 1) };
+  return { preview, error, busy, refetch: () => { wantRefresh.current = true; setRefresh(n => n + 1); } };
 }
 
 /** The template of a config, opened by double-clicking the config: its body and slots on the left, a trial render with the defaults on the right. */
