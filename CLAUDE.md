@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `proxygen`: a Go CLI + local HTTP backend (module `github.com/tbxark/proxy`) with a Vite/React canvas UI in `web/`. A proxy graph (proxy nodes, servers, exits, subscriptions) produces sing-box server configs and client subscriptions (sing-box, Clash, Surge), and handles ssh deployment, ufw, connection probes, encrypted bundles and backups. `README.md` is the detailed user-facing spec (node types, wiring colors, deploy flow, file formats); read the relevant section before changing behavior.
 
-User data lives in `~/.config/proxygen/` (override `PROXYGEN_HOME`): `graph.json`, `configs.json`, `key.json`, `bundle.json`, `out/`, `cache/`. `graph.json` holds plaintext passwords; never commit it (`data/`, `*.graph.json`, `out/` are gitignored).
+User data lives in `~/.config/proxygen/` (override `PROXYGEN_HOME`): `graph.json`, `configs.json`, `key.json`, `bundle.json`, `bundle.txt`, `backup.json`, `out/`, `cache/`. `graph.json` holds plaintext passwords; never commit it (`data/`, `*.graph.json`, `out/` are gitignored).
 
 ## Commands
 
@@ -31,7 +31,7 @@ cd web && pnpm typecheck                   # tsc --noEmit (also part of pnpm bui
 
 **The backend owns all logic; the web UI only renders.** Every canvas edit calls `/api/compile`, and the output panels display what Go returned. Don't reimplement generation/validation in TypeScript.
 
-**CLI and web share one code path.** `cmd/proxygen/` has one file per command and is thin; `internal/ops` holds the deploy / rollback / firewall / plan workflows, which never print but emit structured events (the CLI formats them as text, the web UI streams them as job progress). `internal/server` exposes them via `/api/jobs` (one job at a time) and also serves `/api/state`, `/api/compile`, `/api/configs`. The server binds only to loopback and rejects unknown Host headers and cross-origin requests, since it can trigger deploys; preserve this.
+**CLI and web share one code path.** `cmd/proxygen/` has one file per command and is thin; `internal/ops` holds the deploy / rollback / firewall / plan workflows, which never print but emit structured events (the CLI formats them as text, the web UI streams them as job progress). `internal/server` exposes them via `/api/jobs` (one job at a time) and also serves `/api/state`, `/api/events`, `/api/compile`, `/api/configs`, `/api/configs/events`. The server binds only to loopback and rejects unknown Host headers and cross-origin requests, since it can trigger deploys; preserve this.
 
 Go package layering (`internal/`):
 - `graph`: pure, side-effect-free model, parsing (defaults filled, unknown fields dropped), validation, and generation of sing-box/subscription output. Uses `jsonobj` (order-preserving JSON), `issue`, and `convert`.
@@ -40,7 +40,7 @@ Go package layering (`internal/`):
 - `deploy`: remote shell scripts as testable strings (preflight, upload, check, replace, health check, rollback, ufw). A leaf package that `graph` imports (not the reverse).
 - `ops`: ssh execution, subscription fetch/cache, flows, job queue. `probe`: in-process connection tests using the embedded sing-box library (registers all 8 client protocols: trojan, hysteria2, anytls, snell, vless, vmess, shadowsocks, tuic; version pinned in `go.mod`).
 - `store`: reads/writes `~/.config/proxygen` with permissions and revisions; `atomicfile`: temp-file + rename writes (mode 600).
-- `bundle` (AES-256-GCM encrypted distribution, token file, HTTP handler; served by the standalone `cmd/bundle-server` on the VPS) and `backup` (age encryption to SSH public keys).
+- `bundle` (HKDF-SHA256 + AES-256-GCM encrypted distribution, >=16-char token file, HTTP handler returning 404 by default unless `-redirect` is set; served by the standalone `cmd/bundle-server` on the VPS) and `backup` (age encryption to SSH public keys).
 
 Web (`web/src`): `app/` assembles pages; `features/{graph,configs,deploy}` own their state (zustand stores) and UI; `shared/` must not import from `features/`; `deploy` may depend on `graph`, but `graph` and `configs` must not depend on each other. Port/wire colors are defined in one place, `handleTone` in `features/graph/model/graph.ts` (node categories: `CATEGORY_OF` there, colors in `nodes/categories.ts`); tests verify edge-color rules, so change them together with the Go-side port rules (`internal/graph/ports.go`).
 

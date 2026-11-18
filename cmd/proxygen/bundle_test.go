@@ -26,7 +26,7 @@ func opened(t *testing.T, text string, key bundle.Key, path string) string {
 	if !ok {
 		t.Fatalf("%s is not in the bundle (it has %d files)", path, len(entries))
 	}
-	content, err := bundle.Decrypt(sealed, key.SpecificToken[strings.SplitN(path, "/", 2)[0]+"/"])
+	content, err := bundle.Decrypt(sealed.Content, key.SpecificToken[strings.SplitN(path, "/", 2)[0]+"/"])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestBundlePackEncryptsTheOutputFolderAndLinksListItsFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	entries, err := bundle.Unpack(string(text), key.AuthToken)
-	if err != nil || entries["client/clash/main.yaml"] == "" {
+	if err != nil || entries["client/clash/main.yaml"].Content == "" {
 		t.Fatalf("the bundle does not hold the generated files: %v, %d entries", err, len(entries))
 	}
 	if code := run(context.Background(), []string{"bundle", "links"}); code != 0 {
@@ -228,8 +228,23 @@ func TestAfterUpdateRunsOnlyAfterTheBundleIsUploaded(t *testing.T) {
 
 func TestLeftoversAreThePackedFilesThisRunDidNotGenerate(t *testing.T) {
 	result := &graph.CompileResult{Files: []graph.GeneratedFile{{Path: "client/a.yaml"}, {Path: "server/us/config.json"}}}
-	got := leftovers([]string{"client/a.yaml", "client/old.yaml", "configs/x.conf", "server/us/config.json", "server/gone/config.json"}, result)
-	if strings.Join(got, ",") != "client/old.yaml,server/gone/config.json" {
+	got := leftovers([]string{"client/a.yaml", "client/old.yaml", "configs/x.conf", "configs/old.conf", "server/us/config.json", "server/gone/config.json"}, result, []string{"x.conf"})
+	if strings.Join(got, ",") != "client/old.yaml,configs/old.conf,server/gone/config.json" {
 		t.Errorf("leftovers = %v", got)
+	}
+}
+
+func TestBundleSubcommandsRejectUnrelatedFlags(t *testing.T) {
+	home(t)
+	for _, args := range [][]string{
+		{"bundle", "publish", "--in", "/tmp/x"},
+		{"bundle", "init", "--yes"},
+		{"bundle", "links", "--force"},
+		{"bundle", "pack", "--offline"},
+		{"bundle", "push", "--graph", "x"},
+	} {
+		if code := run(context.Background(), args); code == 0 {
+			t.Errorf("%v unexpectedly succeeded", args)
+		}
 	}
 }

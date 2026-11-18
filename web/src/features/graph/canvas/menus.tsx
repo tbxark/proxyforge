@@ -1,4 +1,4 @@
-import { PanelRight, BoxSelect, Copy, Eye, EyeOff, FolderTree, Grid3x3, Group, Maximize, MousePointerSquareDashed, Plus, Redo2, Rocket, Scissors, Trash2, Undo2, Ungroup, Unplug, Save } from 'lucide-react';
+import { PanelRight, BoxSelect, Copy, Eye, EyeOff, FolderTree, Grid3x3, Group, Maximize, MousePointerSquareDashed, Plus, Redo2, Rocket, Scissors, Shield, Trash2, Undo2, Ungroup, Unplug, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import type { FrameData, NodeKind, ProxyData, ServerData, SubscriptionData } from '@/features/graph/model/index.ts';
 import { writeFiles } from '@/features/graph/api.ts';
@@ -7,10 +7,9 @@ import { layoutTargets, toGraph, useGraphStore } from '@/features/graph/store/gr
 import { redo, undo, useHistoryStore } from '@/features/graph/store/history.ts';
 import { useUiStore } from '@/features/graph/store/ui.ts';
 import { ADD_GROUPS, NODE_META } from '@/features/graph/nodes/nodes.tsx';
+import { MOD, SHIFT_MOD } from '@/shared/lib/shortcuts.ts';
 import { ALIGN_GROUPS } from './alignTools.tsx';
-import type { MenuItem, MenuState } from './ContextMenu.tsx';
-
-const MOD = typeof navigator !== 'undefined' && navigator.platform.includes('Mac') ? '⌘' : 'Ctrl+';
+import type { MenuItem, MenuState } from '@/shared/ui/context-menu.tsx';
 
 export interface MenuContext {
   /** Where the click was, in canvas coordinates (for "add node here"). */
@@ -38,7 +37,7 @@ function historyItems(): MenuItem[] {
   const { canUndo, canRedo } = useHistoryStore.getState();
   return [
     { label: 'Undo', icon: <Undo2 />, hint: `${MOD}Z`, disabled: !canUndo, onSelect: undo },
-    { label: 'Redo', icon: <Redo2 />, hint: `⇧${MOD}Z`, disabled: !canRedo, onSelect: redo },
+    { label: 'Redo', icon: <Redo2 />, hint: `${SHIFT_MOD}Z`, disabled: !canRedo, onSelect: redo },
   ];
 }
 
@@ -82,7 +81,12 @@ export function nodeMenu(x: number, y: number, id: string): MenuState | undefine
   if (node.type === 'server') {
     const server = data as unknown as ServerData;
     specific.push({ label: server.enabled ? 'Disable this server' : 'Enable this server', icon: server.enabled ? <EyeOff /> : <Eye />, onSelect: () => store.updateData(id, { enabled: !server.enabled }) });
-    if (server.ssh.trim() && server.generate && server.enabled) specific.push({ label: 'Deploy this server…', icon: <Rocket />, onSelect: () => useUiStore.getState().openDeploy([server.name]) });
+    if (server.ssh.trim() && server.generate && server.enabled) {
+      specific.push(
+        { label: 'Deploy this server…', icon: <Rocket />, onSelect: () => useUiStore.getState().openDeploy([server.name]) },
+        { label: 'Sync firewall…', icon: <Shield />, onSelect: () => useUiStore.getState().openDeploy([server.name], 'firewall') },
+      );
+    }
     if (server.dir.trim()) specific.push({ label: 'Write config file', icon: <Save />, onSelect: () => void writeNode(id) });
   }
   if (node.type === 'proxy') {
@@ -107,7 +111,7 @@ export function nodeMenu(x: number, y: number, id: string): MenuState | undefine
   }
   const categories = groupableCategories(store.nodes, new Set(selected.map(n => n.id))).size;
   if (categories > 0) selection.push({ label: 'Group selected nodes', icon: <Group />, hint: `${MOD}G`, disabled: categories > 1, onSelect: store.group });
-  if (isFrame || selected.some(n => n.parentId)) selection.push({ label: 'Ungroup', icon: <Ungroup />, hint: `⇧${MOD}G`, onSelect: store.ungroup });
+  if (isFrame || selected.some(n => n.parentId)) selection.push({ label: 'Ungroup', icon: <Ungroup />, hint: `${SHIFT_MOD}G`, onSelect: store.ungroup });
 
   return {
     x,

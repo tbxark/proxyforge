@@ -127,8 +127,15 @@ func Run(ctx context.Context, nodes []graph.ClientNode, o Options) ([]Result, er
 	sink := &logSink{}
 	// routeErrs is why the router gave up on a node's connection; without it the request only sees a closed pipe.
 	var routeErrs sync.Map
+	var routeWGs map[string]*sync.WaitGroup
 	dial := o.Dial
 	if dial == nil {
+		routeWGs = make(map[string]*sync.WaitGroup, len(nodes))
+		for _, n := range nodes {
+			if routeWGs[n.Name] == nil {
+				routeWGs[n.Name] = &sync.WaitGroup{}
+			}
+		}
 		dir, err := os.MkdirTemp("", "proxygen-probe-")
 		if err != nil {
 			return nil, err
@@ -143,9 +150,12 @@ func Run(ctx context.Context, nodes []graph.ClientNode, o Options) ([]Result, er
 			// The router, not the outbound, is dialed: it does the copying (and the first-write handshake of protocols like
 			// hysteria2) exactly as for a connection that came in through an inbound.
 			client, server := net.Pipe()
+			nwg := routeWGs[node.Name]
+			nwg.Add(1)
 			b.Router().RouteConnectionEx(log.ContextWithNewID(ctx), server, adapter.InboundContext{
 				Inbound: node.Name, InboundType: "probe", Network: network, Destination: M.ParseSocksaddr(address),
 			}, func(err error) {
+				defer nwg.Done()
 				recordRouteError(&routeErrs, node.Name, err)
 				_ = server.Close()
 			})
@@ -158,6 +168,19 @@ func Run(ctx context.Context, nodes []graph.ClientNode, o Options) ([]Result, er
 	for i, node := range nodes {
 		wg.Go(func() {
 			results[i] = fetch(ctx, node, target, timeout, dial)
+			if nwg := routeWGs[node.Name]; nwg != nil {
+				done := make(chan struct{})
+				go func() {
+					nwg.Wait()
+					close(done)
+				}()
+				timer := time.NewTimer(200 * time.Millisecond)
+				select {
+				case <-done:
+					timer.Stop()
+				case <-timer.C:
+				}
+			}
 			if err, ok := routeErrs.Load(node.Name); ok && !results[i].OK {
 				results[i].Error = err.(error).Error()
 			}

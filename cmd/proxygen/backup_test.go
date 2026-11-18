@@ -49,7 +49,7 @@ func TestBackupEncryptsToThePublicKeyAndRestoreNeedsThePrivateOne(t *testing.T) 
 	if err := store.Write(store.GraphPath(dir), graph.Sample()); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(store.KeyPath(dir), []byte(`{"AUTH_TOKEN":"tok"}`), 0o600); err != nil {
+	if err := os.WriteFile(store.KeyPath(dir), []byte(`{"AUTH_TOKEN":"tok-0123456789abcdef"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	original, _ := os.ReadFile(store.GraphPath(dir))
@@ -76,7 +76,7 @@ func TestBackupEncryptsToThePublicKeyAndRestoreNeedsThePrivateOne(t *testing.T) 
 	if err := os.Remove(store.GraphPath(dir)); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(store.KeyPath(dir), []byte(`{"AUTH_TOKEN":"other"}`), 0o600); err != nil {
+	if err := os.WriteFile(store.KeyPath(dir), []byte(`{"AUTH_TOKEN":"other-0123456789abcdef"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if code := run(context.Background(), []string{"backup", "restore", "--dry-run"}); code != 0 {
@@ -126,5 +126,23 @@ func TestBackupInitRefusesABadKeyAndAnExistingFile(t *testing.T) {
 	}
 	if run(context.Background(), []string{"backup", "init", "--recipient", public}) == 0 {
 		t.Error("init must not replace backup.json silently")
+	}
+}
+
+func TestBackupSubcommandsRejectUnrelatedFlags(t *testing.T) {
+	dir := home(t)
+	_, public := newSSHKey(t, "pw")
+	outFile := filepath.Join(t.TempDir(), "b.age")
+	if err := store.Write(store.GraphPath(dir), graph.Sample()); err != nil {
+		t.Fatal(err)
+	}
+	if code := run(context.Background(), []string{"backup", "--dry-run", "--recipient", public, "--out", outFile}); code == 0 {
+		t.Fatal("backup --dry-run must be refused instead of creating a real backup")
+	}
+	if _, err := os.Stat(outFile); err == nil {
+		t.Fatal("backup --dry-run wrote an archive file")
+	}
+	if code := run(context.Background(), []string{"backup", "init", "--yes"}); code == 0 {
+		t.Fatal("backup init --yes must be refused")
 	}
 }

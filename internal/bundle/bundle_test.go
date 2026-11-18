@@ -29,19 +29,22 @@ func writeTree(t *testing.T, files map[string]string) string {
 
 func TestEncryptDecryptRoundTrip(t *testing.T) {
 	text := "hello 世界\n{\"a\":1}"
-	enc, err := Encrypt(text, "secret")
+	enc, err := Encrypt(text, "secret-token-1234")
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := Decrypt(enc, "secret")
+	got, err := Decrypt(enc, "secret-token-1234")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got != text {
 		t.Fatalf("got %q, want %q", got, text)
 	}
-	if _, err := Decrypt(enc, "wrong"); err == nil {
+	if _, err := Decrypt(enc, "wrong-token-12345"); err == nil {
 		t.Fatal("decrypting with the wrong password succeeded")
+	}
+	if _, err := Encrypt(text, ""); err == nil {
+		t.Fatal("empty token must be rejected by Encrypt")
 	}
 }
 
@@ -74,11 +77,14 @@ func TestPackEncryptsEachFolderWithItsOwnToken(t *testing.T) {
 	if _, ok := entries[".DS_Store"]; ok {
 		t.Error(".DS_Store was packed")
 	}
-	if entries["root.txt"] != "plain at the top" {
-		t.Errorf("root file should stay plain inside the outer layer, got %q", entries["root.txt"])
+	if entries["root.txt"].Protected || entries["root.txt"].Content != "plain at the top" {
+		t.Errorf("root file should stay plain inside the outer layer, got %+v", entries["root.txt"])
 	}
 	for name, token := range map[string]string{"server/us/sing-box": key.SpecificToken["server/"], "client/surge/a.conf": key.SpecificToken["client/"]} {
-		got, err := Decrypt(entries[name], token)
+		if !entries[name].Protected {
+			t.Errorf("%s should be marked protected", name)
+		}
+		got, err := Decrypt(entries[name].Content, token)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -123,7 +129,7 @@ func TestLoadOrCreateKeyReusesTheFileAndMatchesFolders(t *testing.T) {
 
 func TestMissingTokensListsFoldersWithoutAToken(t *testing.T) {
 	dir := writeTree(t, map[string]string{"server/a": "a", "pve/b": "b"})
-	key := Key{AuthToken: "auth", SpecificToken: map[string]string{"server/": "s"}}
+	key := Key{AuthToken: "auth-0123456789abcdef", SpecificToken: map[string]string{"server/": "spec-0123456789abcdef"}}
 	missing, err := MissingTokens(key, dir)
 	if err != nil {
 		t.Fatal(err)
@@ -133,8 +139,26 @@ func TestMissingTokensListsFoldersWithoutAToken(t *testing.T) {
 	}
 }
 
-func TestHandlerServesLikeTheWorker(t *testing.T) {
-	dir := writeTree(t, map[string]string{"server/us/sing-box": "server config", "root.txt": "plain"})
+func TestKeyRejectsShortTokens(t *testing.T) {
+	dir := writeTree(t, map[string]string{"a.txt": "plain"})
+	if _, err := ParseKey([]byte(`{"AUTH_TOKEN":"short"}`)); err == nil {
+		t.Error("ParseKey accepted short AUTH_TOKEN")
+	}
+	if _, err := ParseKey([]byte(`{"AUTH_TOKEN":"auth-0123456789abcdef","SPECIFIC_TOKEN":{"server/":"short"}}`)); err == nil {
+		t.Error("ParseKey accepted short SPECIFIC_TOKEN")
+	}
+	if _, _, err := Pack(dir, Key{AuthToken: "short"}); err == nil {
+		t.Error("Pack accepted short AUTH_TOKEN")
+	}
+}
+
+func TestHandlerServesFilesAndRejectsUnauthorized(t *testing.T) {
+	dir := writeTree(t, map[string]string{
+		"server/us/sing-box": "server config",
+		"server/us/empty":    "",
+		"root.txt":           "plain",
+		"empty.txt":          "",
+	})
 	key, _, err := LoadOrCreateKey(filepath.Join(t.TempDir(), "key.json"), dir)
 	if err != nil {
 		t.Fatal(err)
@@ -152,13 +176,17 @@ func TestHandlerServesLikeTheWorker(t *testing.T) {
 		wantBody             string
 	}{
 		{"plain file", http.MethodGet, "/" + key.AuthToken + "/root.txt", http.StatusOK, "plain"},
+		{"empty plain file", http.MethodGet, "/" + key.AuthToken + "/empty.txt", http.StatusOK, ""},
+		{"plain file with unexpected token", http.MethodGet, "/" + key.AuthToken + "/root.txt?token=nope", http.StatusNotFound, ""},
 		{"nested file with token", http.MethodGet, "/" + key.AuthToken + "/server/us/sing-box?token=" + specific, http.StatusOK, "server config"},
-		{"wrong specific token", http.MethodGet, "/" + key.AuthToken + "/server/us/sing-box?token=nope", http.StatusFound, ""},
-		{"wrong auth token", http.MethodGet, "/nope/root.txt", http.StatusFound, ""},
-		{"unknown file", http.MethodGet, "/" + key.AuthToken + "/missing", http.StatusFound, ""},
-		{"no key", http.MethodGet, "/" + key.AuthToken, http.StatusFound, ""},
-		{"not GET", http.MethodPost, "/" + key.AuthToken + "/root.txt", http.StatusFound, ""},
-		{"root", http.MethodGet, "/", http.StatusFound, ""},
+		{"empty nested file with token", http.MethodGet, "/" + key.AuthToken + "/server/us/empty?token=" + specific, http.StatusOK, ""},
+		{"protected file without token", http.MethodGet, "/" + key.AuthToken + "/server/us/sing-box", http.StatusNotFound, ""},
+		{"wrong specific token", http.MethodGet, "/" + key.AuthToken + "/server/us/sing-box?token=nope", http.StatusNotFound, ""},
+		{"wrong auth token", http.MethodGet, "/nope/root.txt", http.StatusNotFound, ""},
+		{"unknown file", http.MethodGet, "/" + key.AuthToken + "/missing", http.StatusNotFound, ""},
+		{"no key", http.MethodGet, "/" + key.AuthToken, http.StatusNotFound, ""},
+		{"not GET", http.MethodPost, "/" + key.AuthToken + "/root.txt", http.StatusNotFound, ""},
+		{"root", http.MethodGet, "/", http.StatusNotFound, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -167,10 +195,7 @@ func TestHandlerServesLikeTheWorker(t *testing.T) {
 			if rec.Code != tc.wantStatus {
 				t.Fatalf("status %d, want %d", rec.Code, tc.wantStatus)
 			}
-			if tc.wantStatus == http.StatusFound {
-				if loc := rec.Header().Get("Location"); loc != DefaultRedirect {
-					t.Errorf("redirected to %q, want %q", loc, DefaultRedirect)
-				}
+			if tc.wantStatus != http.StatusOK {
 				return
 			}
 			if rec.Body.String() != tc.wantBody {
@@ -262,7 +287,7 @@ func TestLinksAddTheSpecificTokenAndEscapeThePath(t *testing.T) {
 }
 
 func TestUnpackerDecryptsTheOuterLayerOncePerBundle(t *testing.T) {
-	key := Key{AuthToken: "auth"}
+	key := Key{AuthToken: "auth-0123456789abcdef"}
 	pack := func(content string) string {
 		dir := writeTree(t, map[string]string{"a.txt": content})
 		text, _, err := Pack(dir, key)
@@ -274,18 +299,18 @@ func TestUnpackerDecryptsTheOuterLayerOncePerBundle(t *testing.T) {
 	first, second := pack("one"), pack("two")
 	u := &unpacker{}
 	for range 3 {
-		entries, err := u.entries(first, "auth")
-		if err != nil || entries["a.txt"] != "one" {
+		entries, err := u.entries(first, key.AuthToken)
+		if err != nil || entries["a.txt"].Content != "one" {
 			t.Fatalf("entries = %v, %v", entries, err)
 		}
 	}
 	if n := u.decrypts.Load(); n != 1 {
 		t.Errorf("decrypted %d times for one bundle, want 1", n)
 	}
-	if _, err := u.entries(first, "wrong"); err == nil {
+	if _, err := u.entries(first, "wrong-0123456789abcdef"); err == nil {
 		t.Error("a wrong token must not be served from the cache")
 	}
-	if entries, err := u.entries(second, "auth"); err != nil || entries["a.txt"] != "two" {
+	if entries, err := u.entries(second, key.AuthToken); err != nil || entries["a.txt"].Content != "two" {
 		t.Errorf("a new bundle text must be opened again: %v, %v", entries, err)
 	}
 }
@@ -370,16 +395,16 @@ func TestFilesSkipsHiddenEntries(t *testing.T) {
 
 func TestSpecificForSkipsEmptyTokens(t *testing.T) {
 	key := Key{
-		AuthToken: "auth",
+		AuthToken: "auth-0123456789abcdef",
 		SpecificToken: map[string]string{
-			"server/":        "tok",
+			"server/":        "spec-0123456789abcdef",
 			"server/us/":     "",
 			"client/":        "",
-			"":               "ignored",
+			"":               "ignored-0123456789abcdef",
 		},
 	}
-	if tok, ok := key.specificFor("server/us/a.json"); !ok || tok != "tok" {
-		t.Fatalf("specificFor(server/us/a.json) = %q, %v; want tok, true", tok, ok)
+	if tok, ok := key.specificFor("server/us/a.json"); !ok || tok != "spec-0123456789abcdef" {
+		t.Fatalf("specificFor(server/us/a.json) = %q, %v; want spec-0123456789abcdef, true", tok, ok)
 	}
 	if tok, ok := key.specificFor("client/a.yaml"); ok || tok != "" {
 		t.Fatalf("specificFor(client/a.yaml) = %q, %v; want empty, false", tok, ok)

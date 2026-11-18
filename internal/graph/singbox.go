@@ -8,13 +8,11 @@ import (
 	"github.com/tbxark/proxy/internal/jsonobj"
 )
 
-// inboundDefaults match the hand-written configs this replaces.
+// inboundDefaults match protocol requirements.
 func inboundDefaults(protocol string) jsonobj.Obj {
 	switch protocol {
 	case "trojan":
 		return jsonobj.O("tcp_fast_open", true, "tcp_multi_path", true, "multiplex", jsonobj.O("enabled", true))
-	case "hysteria2":
-		return jsonobj.O("up_mbps", 100, "down_mbps", 100)
 	case "anytls":
 		return jsonobj.O("tcp_fast_open", true, "tcp_multi_path", true)
 	case "snell":
@@ -24,9 +22,68 @@ func inboundDefaults(protocol string) jsonobj.Obj {
 	return jsonobj.Obj{}
 }
 
+func hysteriaIntOption(v any) (int, bool) {
+	switch n := v.(type) {
+	case int:
+		return n, n >= 0
+	case int64:
+		return int(n), n >= 0
+	case float64:
+		return int(n), n >= 0 && n == float64(int(n))
+	default:
+		return 0, false
+	}
+}
+
+func hysteriaBandwidth(data *ProxyData) (up, down int, ok bool) {
+	if data == nil {
+		return DefaultHysteriaMbps, DefaultHysteriaMbps, true
+	}
+	if data.UpMbps != nil || data.DownMbps != nil {
+		if data.UpMbps == nil || data.DownMbps == nil {
+			return 0, 0, false
+		}
+		up, down := *data.UpMbps, *data.DownMbps
+		if (up == 0 && down == 0) || (up > 0 && down > 0) {
+			return up, down, true
+		}
+		return 0, 0, false
+	}
+	upRaw, hasUp := data.Options.Get("up_mbps")
+	downRaw, hasDown := data.Options.Get("down_mbps")
+	if hasUp || hasDown {
+		if !hasUp || !hasDown {
+			return 0, 0, false
+		}
+		up, upOK := hysteriaIntOption(upRaw)
+		down, downOK := hysteriaIntOption(downRaw)
+		if !upOK || !downOK {
+			return 0, 0, false
+		}
+		if (up == 0 && down == 0) || (up > 0 && down > 0) {
+			return up, down, true
+		}
+		return 0, 0, false
+	}
+	return DefaultHysteriaMbps, DefaultHysteriaMbps, true
+}
+
 func inbound(proxy *DeployedProxy, endpoint *Endpoint) jsonobj.Obj {
 	data, listener := proxy.Data, endpoint.Listener
 	options := inboundDefaults(data.Protocol).Merge(data.Options)
+	if data.Protocol == "hysteria2" {
+		rest := make(jsonobj.Obj, 0, len(options))
+		for _, kv := range options {
+			if kv.K != "up_mbps" && kv.K != "down_mbps" {
+				rest = append(rest, kv)
+			}
+		}
+		if up, down, ok := hysteriaBandwidth(data); ok && up > 0 && down > 0 {
+			options = jsonobj.O("up_mbps", up, "down_mbps", down).Merge(rest)
+		} else {
+			options = rest
+		}
+	}
 	base := jsonobj.O("type", data.Protocol, "tag", listener.Tag, "listen", listener.Listen, "listen_port", listener.Port)
 	switch data.Protocol {
 	case "mixed", "socks":
@@ -90,11 +147,14 @@ func memberOutbound(tag string, member *DeployedProxy, endpoint *Endpoint) jsono
 	common := jsonobj.O("type", data.Protocol, "tag", tag, "server", host, "server_port", endpoint.Port, "password", data.Password)
 	switch data.Protocol {
 	case "hysteria2":
-		return common.Set("up_mbps", 100).Set("down_mbps", 100).Set("tls", tls)
+		if up, down, ok := hysteriaBandwidth(data); ok && up > 0 && down > 0 {
+			common = common.Set("up_mbps", up).Set("down_mbps", down)
+		}
+		return common.Set("tls", tls)
 	case "anytls":
 		return common.Set("idle_session_check_interval", "30s").Set("idle_session_timeout", "30s").Set("min_idle_session", 5).Set("tls", tls)
 	}
-	return common.Set("network", "tcp").Set("tls", tls).Set("multiplex", jsonobj.O("enabled", true))
+	return common.Set("tls", tls).Set("multiplex", jsonobj.O("enabled", true))
 }
 
 type RelayMember struct {

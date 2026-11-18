@@ -1,11 +1,11 @@
-// Package bundle packs the proxygen output folder into one encrypted text and serves it over HTTP. The format is the one the
-// earlier Cloudflare worker used (AES-256-GCM, PBKDF2-SHA256), so the same URLs and tokens keep working.
+// Package bundle packs the proxygen output folder into one AES-256-GCM encrypted text (HKDF-SHA256) and serves it
+// over HTTP.
 package bundle
 
 import (
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/pbkdf2"
+	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -13,15 +13,18 @@ import (
 )
 
 const (
-	saltLength       = 16
-	ivLength         = 12
-	gcmTagSize       = 16
-	keyLength        = 32
-	pbkdf2Iterations = 100000
+	saltLength = 16
+	ivLength   = 12
+	gcmTagSize = 16
+	keyLength  = 32
+	hkdfInfo   = "proxygen-bundle-v2"
 )
 
-// Encrypt returns base64(salt | iv | ciphertext+tag): AES-256-GCM with a key derived from password by PBKDF2-SHA256.
-func Encrypt(text, password string) (string, error) {
+// Encrypt returns base64(salt | iv | ciphertext+tag): AES-256-GCM with a key derived from token by HKDF-SHA256.
+func Encrypt(text, token string) (string, error) {
+	if token == "" {
+		return "", errors.New("bundle: token is empty")
+	}
 	salt := make([]byte, saltLength)
 	iv := make([]byte, ivLength)
 	if _, err := rand.Read(salt); err != nil {
@@ -30,7 +33,7 @@ func Encrypt(text, password string) (string, error) {
 	if _, err := rand.Read(iv); err != nil {
 		return "", err
 	}
-	gcm, err := newGCM(password, salt)
+	gcm, err := newGCM(token, salt)
 	if err != nil {
 		return "", err
 	}
@@ -42,8 +45,11 @@ func Encrypt(text, password string) (string, error) {
 	return base64.StdEncoding.EncodeToString(out), nil
 }
 
-// Decrypt reverses Encrypt. A wrong password and corrupted data both fail the GCM tag check.
-func Decrypt(encoded, password string) (string, error) {
+// Decrypt reverses Encrypt. A wrong token and corrupted data both fail the GCM tag check.
+func Decrypt(encoded, token string) (string, error) {
+	if token == "" {
+		return "", errors.New("bundle: token is empty")
+	}
 	data, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
 		return "", err
@@ -53,7 +59,7 @@ func Decrypt(encoded, password string) (string, error) {
 	}
 	salt := data[:saltLength]
 	iv := data[saltLength : saltLength+ivLength]
-	gcm, err := newGCM(password, salt)
+	gcm, err := newGCM(token, salt)
 	if err != nil {
 		return "", err
 	}
@@ -64,8 +70,11 @@ func Decrypt(encoded, password string) (string, error) {
 	return string(plain), nil
 }
 
-func newGCM(password string, salt []byte) (cipher.AEAD, error) {
-	key, err := pbkdf2.Key(sha256.New, password, salt, pbkdf2Iterations, keyLength)
+func newGCM(token string, salt []byte) (cipher.AEAD, error) {
+	if token == "" {
+		return nil, errors.New("bundle: token is empty")
+	}
+	key, err := hkdf.Key(sha256.New, []byte(token), salt, hkdfInfo, keyLength)
 	if err != nil {
 		return nil, err
 	}

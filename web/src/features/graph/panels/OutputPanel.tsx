@@ -103,8 +103,9 @@ export function IssuesPanel() {
     const node = nodes.find(n => n.id === id);
     if (!node) return '';
     const label = NODE_META[node.type as NodeKind]?.label ?? node.type;
-    const name = (node.data as { name?: string; group?: string }).name || (node.data as { group?: string }).group;
-    return `${label}${name ? ` · ${name}` : ''}`;
+    const data = node.data as { name?: string; group?: string; title?: string; protocol?: string; ports?: string };
+    const detail = data.name || data.group || data.title || (node.type === 'proxy' && data.protocol ? `${data.protocol}${data.ports ? ` :${data.ports}` : ''}` : '');
+    return `${label}${detail ? ` · ${detail}` : ''}`;
   };
 
   return (
@@ -118,7 +119,11 @@ export function IssuesPanel() {
                   <button
                     type="button"
                     disabled={!issue.nodeId}
-                    onClick={() => issue.nodeId && fitView({ nodes: [{ id: issue.nodeId }], duration: motionMs(400), maxZoom: 1, padding: 0.6 })}
+                    onClick={() => {
+                      if (!issue.nodeId) return;
+                      useGraphStore.getState().selectOnly(issue.nodeId);
+                      void fitView({ nodes: [{ id: issue.nodeId }], duration: motionMs(400), maxZoom: 1, padding: 0.6 });
+                    }}
                     className="flex w-full cursor-pointer items-start gap-2 rounded-lg border bg-card px-3 py-2 text-left text-xs transition-colors hover:bg-accent disabled:cursor-default"
                   >
                     {issue.level === 'error' ? <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-red-400" /> : <Info className="mt-0.5 size-3.5 shrink-0 text-amber-400" />}

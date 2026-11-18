@@ -24,24 +24,34 @@ function useCompileOnChange() {
   const edges = useGraphStore(s => s.edges);
   const update = useResultStore(s => s.update);
   const key = useMemo(() => JSON.stringify([nodes.map(n => [n.id, n.type, n.data]), edges.map(e => [e.source, e.sourceHandle, e.target, e.targetHandle])]), [nodes, edges]);
+  const firstRun = useRef(true);
   useEffect(() => {
-    update(toGraph(nodes, edges));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const run = () => {
+      const state = useGraphStore.getState();
+      update(toGraph(state.nodes, state.edges));
+    };
+    if (firstRun.current) {
+      firstRun.current = false;
+      run();
+      return;
+    }
+    const timer = setTimeout(run, 150);
+    return () => clearTimeout(timer);
   }, [key, update]);
 }
 
 /** Cmd/Ctrl+A selects every node, Cmd/Ctrl+G groups the selection (with Shift: ungroups), Cmd/Ctrl+S saves now, Cmd/Ctrl+Z undoes (with Shift, or Y: redoes), Escape clears the selection. Ignored while typing, where the text field's own undo applies. */
-function useSelectionShortcuts(save: () => void) {
-  const latest = useRef(save);
-  latest.current = save;
+function useSelectionShortcuts(save: () => void, active: boolean) {
+  const latest = useRef({ save, active });
+  latest.current = { save, active };
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       // The canvas stays mounted behind the other pages; its shortcuts must not act on what cannot be seen.
-      if (!/^#\/?$/.test(window.location.hash)) return;
+      if (!latest.current.active) return;
       // Cmd/Ctrl+S is the app's own save (the browser's "save page" must never open), also while typing in a field.
       if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 's') {
         event.preventDefault();
-        latest.current();
+        latest.current.save();
         return;
       }
       const target = event.target as HTMLElement | null;
@@ -72,9 +82,9 @@ function useSelectionShortcuts(save: () => void) {
 
 const INSPECTOR_TITLE: Record<InspectorTab, string> = { node: 'Node details', files: 'Output', issues: 'Issues', deploy: 'Deploy' };
 
-export function GraphPage() {
+export function GraphPage({ active = true }: { active?: boolean }) {
   const sync = useSync();
-  useSelectionShortcuts(() => void sync.saveNow());
+  useSelectionShortcuts(() => void sync.saveNow(), active);
   // After a page reload, pick a running (or the latest) deployment back up so its progress is not lost.
   useEffect(() => {
     if (sync.backend.kind === 'file') void useJobStore.getState().restore();
@@ -110,7 +120,7 @@ export function GraphPage() {
       <div className="relative flex min-h-0 flex-1">
         <div className="relative min-w-0 flex-1">
           <div className="absolute inset-0">
-            <GraphCanvas loadId={sync.loadId} />
+            <GraphCanvas loadId={sync.loadId} active={active} />
           </div>
 
           {sync.backend.kind === 'file' && sync.sync === 'conflict' && (

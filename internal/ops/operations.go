@@ -214,15 +214,13 @@ func RunOperation(ctx context.Context, kind JobKind, result *graph.CompileResult
 					return fw("firewall-plan", deploy.FirewallPlan)
 				}
 			case KindFirewall:
-				if err := fw("firewall-plan", deploy.FirewallPlan); err != nil {
+				if options.dryRun() {
+					return fw("firewall-plan", deploy.FirewallPlan)
+				}
+				if err := fw("firewall-open", deploy.FirewallAdd); err != nil {
 					return err
 				}
-				if !options.dryRun() {
-					if err := fw("firewall-open", deploy.FirewallAdd); err != nil {
-						return err
-					}
-					return fw("firewall-prune", deploy.FirewallPrune)
-				}
+				return fw("firewall-prune", deploy.FirewallPrune)
 			case KindDeploy:
 				if err := Preflight(ctx, remote, deployment.Targets, report("")); err != nil {
 					return err

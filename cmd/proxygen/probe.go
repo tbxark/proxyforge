@@ -37,7 +37,7 @@ func probeCommand(ctx context.Context, result *graph.CompileResult, servers []st
 		url = probe.DefaultURL
 	}
 	fmt.Printf("Probing %d node(s) -> %s\n", len(nodes), url)
-	results, err := probe.Run(ctx, nodes, probe.Options{URL: o.url, TimeoutSeconds: o.timeout})
+	results, err := probe.Run(ctx, nodes, probe.Options{URL: url, TimeoutSeconds: o.timeout})
 	if err != nil {
 		return err
 	}

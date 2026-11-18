@@ -1,6 +1,6 @@
-import { Background, BackgroundVariant, Controls, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow } from '@xyflow/react';
-import { ChevronDown, Copy, Download, Ellipsis, Eye, FileCog, HardDriveDownload, Loader2, Plus, RefreshCw, RotateCcw, Trash2, Upload } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Background, BackgroundVariant, Controls, MiniMap, ReactFlow, ReactFlowProvider, SelectionMode, useReactFlow } from '@xyflow/react';
+import { ChevronDown, Copy, Download, Ellipsis, Eye, FileCog, Grid3x3, HardDriveDownload, Loader2, Plus, Redo2, RefreshCw, RotateCcw, Trash2, Undo2, Upload } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { toast } from 'sonner';
 import { AppHeader } from '@/shared/layout/AppHeader.tsx';
@@ -11,32 +11,57 @@ import { ConfigsStatus } from '@/features/configs/StatusBadge.tsx';
 import { TemplateDialog } from '@/features/configs/TemplateDialog.tsx';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
+import { ConfirmDialog } from '@/shared/ui/confirm-dialog.tsx';
+import { ContextMenu } from '@/shared/ui/context-menu.tsx';
+import type { MenuState } from '@/shared/ui/context-menu.tsx';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu';
 import { Input } from '@/shared/ui/input';
 import { Field } from '@/shared/ui/fields.tsx';
 import { NODE_FEEDS } from '@/features/configs/model.ts';
 import type { ConfigNodeKind } from '@/features/configs/model.ts';
 import { parseImportedConfigs } from '@/features/configs/api.ts';
+import { redoConfigs, undoConfigs, useConfigsHistoryStore } from '@/features/configs/history.ts';
+import { configsEdgeMenu, configsNodeMenu, configsPaneMenu } from '@/features/configs/menus.tsx';
 import { toFile, useConfigsStore } from '@/features/configs/store.ts';
 import { downloadBlob, pickTextFile } from '@/shared/lib/files.ts';
 import { motionMs } from '@/shared/lib/motion';
+import { MOD, SHIFT_KEY, SHIFT_MOD } from '@/shared/lib/shortcuts.ts';
 
 const MINIMAP: Record<string, string> = { link: '#34d399', rules: '#fbbf24', text: '#38bdf8', config: '#a78bfa' };
 
 function Canvas() {
-  const { nodes, edges, onNodesChange, onEdgesChange, onConnect, isValidConnection, loadId } = useConfigsStore(useShallow(s => ({ nodes: s.nodes, edges: s.edges, onNodesChange: s.onNodesChange, onEdgesChange: s.onEdgesChange, onConnect: s.onConnect, isValidConnection: s.isValidConnection, loadId: s.loadId })));
-  const { fitView } = useReactFlow();
+  const { nodes, edges, onNodesChange, onEdgesChange, onConnect, isValidConnection, snap, loadId } = useConfigsStore(useShallow(s => ({ nodes: s.nodes, edges: s.edges, onNodesChange: s.onNodesChange, onEdgesChange: s.onEdgesChange, onConnect: s.onConnect, isValidConnection: s.isValidConnection, snap: s.snap, loadId: s.loadId })));
+  const { fitView, screenToFlowPosition } = useReactFlow();
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
   // Frame the canvas after a whole file was loaded, not on every edit.
   useEffect(() => {
     const timer = setTimeout(() => void fitView({ padding: 0.2, maxZoom: 1, duration: motionMs(300) }), 120);
     return () => clearTimeout(timer);
   }, [loadId, fitView]);
+  // Shift+F10 (or the Menu key) opens the selected node's menu from the keyboard.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      const first = useConfigsStore.getState().nodes.find(n => n.selected);
+      if (!first) return;
+      event.preventDefault();
+      const box = document.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(first.id)}"]`)?.getBoundingClientRect();
+      setMenu(configsNodeMenu(box ? box.left + 24 : 24, box ? box.top + 24 : 24, first.id) ?? null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   // A wire takes the colour of what it carries.
   const colored = useMemo(() => edges.map((e) => {
     const kind = NODE_FEEDS[nodes.find(n => n.id === e.source)?.type as ConfigNodeKind];
     return { ...e, style: { stroke: kind ? KIND_COLOR[kind].stroke : '#71717a', strokeWidth: 2 } };
   }), [edges, nodes]);
   return (
+    <>
     <ReactFlow
       nodes={nodes}
       edges={colored}
@@ -47,6 +72,11 @@ function Canvas() {
       isValidConnection={isValidConnection}
       deleteKeyCode={['Backspace', 'Delete']}
       zoomOnDoubleClick={false}
+      onPaneContextMenu={(event) => {
+        event.preventDefault();
+        const e = event as MouseEvent;
+        setMenu(configsPaneMenu(e.clientX, e.clientY, { flowPosition: screenToFlowPosition({ x: e.clientX, y: e.clientY }), fitView: () => void fitView({ duration: motionMs(300) }) }));
+      }}
       onNodeDoubleClick={(event, node) => {
         // Double-clicking a field (to select a word) is not asking for the editor.
         if (node.type !== 'config' || (event.target as HTMLElement).closest('input, textarea, button, select, [role=combobox]')) return;
@@ -55,10 +85,27 @@ function Canvas() {
         if (template && useConfigsStore.getState().templates.some(t => t.name === template)) editTemplate(template);
         else newTemplateFor(node.id);
       }}
+      onNodeContextMenu={(event, node) => {
+        event.preventDefault();
+        if (!node.selected) useConfigsStore.getState().selectOnly(node.id);
+        setMenu(configsNodeMenu(event.clientX, event.clientY, node.id) ?? null);
+      }}
+      onSelectionContextMenu={(event, selected) => {
+        event.preventDefault();
+        setMenu(selected[0] ? configsNodeMenu(event.clientX, event.clientY, selected[0].id) ?? null : null);
+      }}
+      onEdgeContextMenu={(event, edge) => {
+        event.preventDefault();
+        setMenu(configsEdgeMenu(event.clientX, event.clientY, edge.id));
+      }}
       selectionOnDrag
+      selectionMode={SelectionMode.Partial}
+      multiSelectionKeyCode={['Shift', 'Meta', 'Control']}
       panOnDrag={[1]}
       panOnScroll
       panActivationKeyCode="Space"
+      snapToGrid={snap}
+      snapGrid={[20, 20]}
       minZoom={0.1}
       maxZoom={1.6}
       proOptions={{ hideAttribution: true }}
@@ -66,10 +113,12 @@ function Canvas() {
       className="size-full"
       connectionLineStyle={{ stroke: '#71717a', strokeWidth: 2 }}
     >
-      <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="#52525b" className="opacity-30" />
+      <Background variant={BackgroundVariant.Dots} gap={snap ? 20 : 24} size={snap ? 1.5 : 1} color="#52525b" className={snap ? 'opacity-60' : 'opacity-30'} />
       <Controls showInteractive={false} position="bottom-left" />
       <MiniMap pannable zoomable position="bottom-right" nodeColor={n => MINIMAP[n.type ?? ''] ?? '#71717a'} maskColor="rgba(0,0,0,0.6)" />
     </ReactFlow>
+    {menu && <ContextMenu menu={menu} onClose={closeMenu} />}
+    </>
   );
 }
 
@@ -83,7 +132,7 @@ function AddMenu() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild><Button size="sm"><Plus />Add node<ChevronDown className="opacity-70" /></Button></DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-64">
+      <DropdownMenuContent align="end" className="w-64">
         {ADD_MENU.map(item => (
           <DropdownMenuItem key={item.kind} onSelect={() => add(item.kind)}>
             <item.icon /><span className="flex-1">{item.label}</span><span className="text-[11px] text-muted-foreground">{item.hint}</span>
@@ -153,23 +202,26 @@ const TABS: InspectorTabDef[] = [
   { id: 'output', label: 'Write', icon: HardDriveDownload },
 ];
 
-const MOD = typeof navigator !== 'undefined' && navigator.platform.includes('Mac') ? '⌘' : 'Ctrl+';
-
 /** The gestures the config canvas answers to, listed in the menu rather than drawn over the canvas. */
 const SHORTCUTS: Array<[keys: string, action: string]> = [
-  [`${MOD}S`, 'Save to disk'],
   ['Drag', 'Box-select'],
+  [`${SHIFT_KEY} / ${MOD} click`, 'Multi-select'],
+  [`${MOD}A`, 'Select all'],
+  [`${MOD}Z / ${SHIFT_MOD}Z`, 'Undo / redo'],
+  [`${MOD}S`, 'Save to disk'],
   ['Delete / ⌫', 'Remove node or wire'],
   ['Double-click', 'Edit the template'],
   ['Space / middle drag', 'Pan'],
+  [`${SHIFT_KEY}F10`, 'Menu for selected node'],
+  ['Esc', 'Clear selection'],
 ];
 
 /** The page's document menu, next to the mark: the same place and trigger as the graph page's. */
 function PageMenu() {
   const { load, importSet, clear } = useConfigsStore(useShallow(s => ({ load: s.load, importSet: s.importSet, clear: s.clear })));
+  const [confirmClear, setConfirmClear] = useState(false);
   const exportConfigs = () => {
-    const { dir, templates, nodes, edges } = useConfigsStore.getState();
-    downloadBlob('configs.json', `${JSON.stringify(toFile({ dir, templates, nodes, edges }), null, 2)}\n`, 'application/json');
+    downloadBlob('configs.json', `${JSON.stringify(toFile(useConfigsStore.getState()), null, 2)}\n`, 'application/json');
   };
   const importConfigs = async () => {
     const text = await pickTextFile();
@@ -182,31 +234,48 @@ function PageMenu() {
     }
   };
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon-sm" title="More actions" aria-label="More actions"><Ellipsis /></Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-64">
-        <DropdownMenuItem onSelect={() => void importConfigs()}><Upload />Import JSON…</DropdownMenuItem>
-        <DropdownMenuItem onSelect={exportConfigs}><Download />Export JSON</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => void load()}><RotateCcw />Reload from disk</DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={clear}><Trash2 />Clear canvas</DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel>Canvas shortcuts</DropdownMenuLabel>
-        {SHORTCUTS.map(([keys, action]) => (
-          <div key={keys} className="flex items-center justify-between gap-4 px-2 py-1 text-xs text-muted-foreground">
-            <span>{action}</span>
-            <kbd className="font-mono text-[11px] text-foreground/80">{keys}</kbd>
-          </div>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon-sm" title="More actions" aria-label="More actions"><Ellipsis /></Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-64">
+          <DropdownMenuItem onSelect={() => void importConfigs()}><Upload />Import JSON</DropdownMenuItem>
+          <DropdownMenuItem onSelect={exportConfigs}><Download />Export JSON</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void load()}><RotateCcw />Reload from disk</DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>Canvas shortcuts</DropdownMenuLabel>
+          {SHORTCUTS.map(([keys, action]) => (
+            <div key={keys} className="flex items-center justify-between gap-4 px-2 py-1 text-xs text-muted-foreground">
+              <span>{action}</span>
+              <kbd className="font-mono text-[11px] text-foreground/80">{keys}</kbd>
+            </div>
+          ))}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem className="text-red-400" onSelect={() => setConfirmClear(true)}>
+            <Trash2 />Clear canvas
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <ConfirmDialog
+        open={confirmClear}
+        onOpenChange={setConfirmClear}
+        title="Clear configs canvas?"
+        description="This removes every node and template and overwrites configs.json on disk."
+        confirmLabel="Clear canvas"
+        danger
+        onConfirm={clear}
+      />
+    </>
   );
 }
 
 function Page() {
   const { status, error, refresh, previewBusy, load, save } = useConfigsStore(useShallow(s => ({ status: s.status, error: s.error, refresh: s.refresh, previewBusy: s.previewBusy, load: s.load, save: s.save })));
+  const canUndo = useConfigsHistoryStore(s => s.canUndo);
+  const canRedo = useConfigsHistoryStore(s => s.canRedo);
+  const snap = useConfigsStore(s => s.snap);
+  const setSnap = useConfigsStore(s => s.setSnap);
   const empty = useConfigsStore(s => s.nodes.length === 0);
   const hasConfigs = useConfigsStore(s => s.nodes.some(n => n.type === 'config'));
   // The page's one panel, like the graph page's: opening a tab replaces the one shown. It starts closed, so the empty
@@ -220,7 +289,7 @@ function Page() {
   }, [status, hasConfigs]);
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 's') {
         e.preventDefault();
         if (useConfigsStore.getState().status !== 'ready') return;
         void save().then(ok => {
@@ -231,6 +300,25 @@ function Page() {
             else if (saveError) toast.error(`Save failed: ${saveError}`);
           }
         });
+        return;
+      }
+      if (useConfigsStore.getState().status !== 'ready') return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        useConfigsStore.getState().selectAll();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redoConfigs();
+        else undoConfigs();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redoConfigs();
+      } else if (e.key === 'Escape') {
+        if (document.querySelector('[role="menu"]')) return;
+        useConfigsStore.getState().clearSelection();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -244,6 +332,22 @@ function Page() {
         actions={status === 'ready' ? (
           <>
             <AddMenu />
+            <div className="flex items-center gap-0.5 rounded-lg border bg-background p-0.5 shadow-xs">
+              <Button variant="ghost" size="icon-xs" title={`Undo (${MOD}Z)`} aria-label="Undo" disabled={!canUndo} onClick={undoConfigs}><Undo2 /></Button>
+              <Button variant="ghost" size="icon-xs" title={`Redo (${SHIFT_MOD}Z)`} aria-label="Redo" disabled={!canRedo} onClick={redoConfigs}><Redo2 /></Button>
+              <span className="mx-0.5 h-4 w-px bg-border" aria-hidden />
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                title={snap ? 'Snap to a 20px grid: on' : 'Snap nodes to a 20px grid while dragging'}
+                aria-label="Snap to grid"
+                aria-pressed={snap}
+                onClick={() => setSnap(!snap)}
+                className={snap ? 'bg-accent text-primary hover:text-primary' : 'text-muted-foreground'}
+              >
+                <Grid3x3 />
+              </Button>
+            </div>
             <Button size="sm" variant="outline" disabled={previewBusy} onClick={() => void refresh(true)} title="Re-fetch all subscription links"><RefreshCw className={previewBusy ? 'animate-spin' : ''} />Refresh subs</Button>
           </>
         ) : null}
@@ -253,7 +357,14 @@ function Page() {
         menu={<PageMenu />}
       />
       {status === 'loading' && <div className="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Loading configs…</div>}
-      {status === 'offline' && <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Cannot reach the proxygen backend</div>}
+      {status === 'offline' && (
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center text-sm">
+          <p className="font-medium">Cannot connect to the proxygen backend</p>
+          <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
+            Config rendering is handled by the Go backend. Run <code className="text-foreground">make dev</code> (development) or <code className="text-foreground">proxygen serve</code> (production); this page reconnects automatically.
+          </p>
+        </div>
+      )}
       {status === 'invalid' && (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-xs">
           <p className="text-sm font-medium">The config file on disk cannot be parsed</p>

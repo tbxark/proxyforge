@@ -52,7 +52,7 @@ func validFiles() map[string][]byte {
 	return map[string][]byte{
 		"graph.json":   []byte(graph.FormatGraph(graph.Sample())),
 		"configs.json": []byte(configs.FormatConfigs(configs.EmptyConfigs())),
-		"key.json":     []byte(`{"AUTH_TOKEN":"a","SPECIFIC_TOKEN":{"server/":"s"}}`),
+		"key.json":     []byte(`{"AUTH_TOKEN":"auth-0123456789abcdef","SPECIFIC_TOKEN":{"server/":"spec-0123456789abcdef"}}`),
 		"bundle.json":  []byte(`{"host":"nodes","url":"https://nodes.example.com"}`),
 	}
 }
@@ -178,7 +178,7 @@ func TestTargetIsTheFileOrANewFileInTheDirectory(t *testing.T) {
 
 func TestPlanComparesWithWhatIsHereAndApplyKeepsReplacedFiles(t *testing.T) {
 	files := validFiles()
-	home := writeHome(t, map[string][]byte{"graph.json": files["graph.json"], "key.json": []byte(`{"AUTH_TOKEN":"local"}`)})
+	home := writeHome(t, map[string][]byte{"graph.json": files["graph.json"], "key.json": []byte(`{"AUTH_TOKEN":"local-0123456789abcdef"}`)})
 	changes, err := Plan(home, files)
 	if err != nil {
 		t.Fatal(err)
@@ -206,7 +206,7 @@ func TestPlanComparesWithWhatIsHereAndApplyKeepsReplacedFiles(t *testing.T) {
 			t.Errorf("%s mode %v", name, info.Mode().Perm())
 		}
 	}
-	if old, _ := os.ReadFile(filepath.Join(home, "key.json.bak")); string(old) != `{"AUTH_TOKEN":"local"}` {
+	if old, _ := os.ReadFile(filepath.Join(home, "key.json.bak")); string(old) != `{"AUTH_TOKEN":"local-0123456789abcdef"}` {
 		t.Errorf("the replaced key.json was not kept: %q", old)
 	}
 	if _, err := os.Stat(filepath.Join(home, "graph.json.bak")); err == nil {

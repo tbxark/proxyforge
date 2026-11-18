@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"mime"
 	"net/http"
 	"path/filepath"
 	"regexp"
@@ -41,6 +42,8 @@ type Options struct {
 	// Deps is how jobs reach servers and probe nodes.
 	Deps ops.Deps
 	Jobs *ops.JobManager
+	// BaseContext cancels server-created jobs on graceful shutdown when Jobs is nil.
+	BaseContext context.Context
 	// PollInterval is how often the graph file is checked for edits made elsewhere.
 	PollInterval time.Duration
 }
@@ -63,7 +66,7 @@ type server struct {
 // New returns the handler for /api/ and the UI.
 func New(o Options) http.Handler {
 	if o.Jobs == nil {
-		o.Jobs = ops.NewJobManager()
+		o.Jobs = ops.NewJobManagerContext(o.BaseContext)
 	}
 	if o.Deps.RemoteFor == nil {
 		o.Deps = DefaultDeps()
@@ -91,6 +94,7 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /api/secret", s.secret)
 	mux.HandleFunc("GET /api/configs", s.getConfigs)
 	mux.HandleFunc("PUT /api/configs", s.putConfigs)
+	mux.HandleFunc("GET /api/configs/events", s.configsEvents)
 	mux.HandleFunc("POST /api/configs/parse", s.parseConfigs)
 	mux.HandleFunc("POST /api/configs/compile", s.compileConfigs)
 	mux.HandleFunc("POST /api/configs/preview", s.previewTemplate)
@@ -145,7 +149,8 @@ func rejectInvalid(w http.ResponseWriter, result *graph.CompileResult) {
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
-	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
 		send(w, http.StatusUnsupportedMediaType, map[string]any{"error": "content-type must be application/json"})
 		return nil, false
 	}
@@ -325,11 +330,21 @@ func sseStart(w http.ResponseWriter) (flush func()) {
 	return func() { _ = rc.Flush() }
 }
 
-// events tells the UI when the graph file changes on disk (an editor, git, the CLI). Polling the file's revision keeps
-// this independent of how editors save: many replace the file by renaming, which would orphan a file watcher.
+// events tells the UI when the graph file changes on disk (an editor, git, the CLI).
 func (s *server) events(w http.ResponseWriter, r *http.Request) {
+	s.watchFile(w, r, s.StatePath)
+}
+
+// configsEvents tells the UI when configs.json changes on disk.
+func (s *server) configsEvents(w http.ResponseWriter, r *http.Request) {
+	s.watchFile(w, r, s.ConfigsPath)
+}
+
+// watchFile streams revision updates for path over SSE. Polling the revision keeps this independent of how editors
+// save: many replace the file by renaming, which would orphan a file watcher.
+func (s *server) watchFile(w http.ResponseWriter, r *http.Request, path string) {
 	flush := sseStart(w)
-	last := store.Revision(s.StatePath)
+	last := store.Revision(path)
 	_, _ = fmt.Fprintf(w, "data: %s\n\n", last)
 	flush()
 	tick := time.NewTicker(s.PollInterval)
@@ -341,7 +356,7 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-tick.C:
-			if now := store.Revision(s.StatePath); now != last {
+			if now := store.Revision(path); now != last {
 				last = now
 				_, _ = fmt.Fprintf(w, "data: %s\n\n", now)
 				flush()

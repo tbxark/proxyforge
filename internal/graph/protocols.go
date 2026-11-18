@@ -31,6 +31,37 @@ var surgeShadowsocksCiphers = []string{"aes-128-gcm", "aes-256-gcm", "chacha20-i
 
 var snellModes = []string{"default", "unshaped", "unsafe-raw"}
 
+const (
+	DefaultHysteriaMbps = 100
+	DefaultIPVersion    = "v4-only"
+	DefaultBlockQuic    = "on"
+)
+
+var (
+	surgeIPVersions = []string{"v4-only", "v6-only", "dual", "prefer-v4", "prefer-v6", "none"}
+	surgeBlockQuics = []string{"on", "off", "auto", "none"}
+)
+
+func effectiveIPVersion(data *ProxyData) string {
+	if data == nil || data.IPVersion == "" {
+		return DefaultIPVersion
+	}
+	if data.IPVersion == "none" {
+		return ""
+	}
+	return data.IPVersion
+}
+
+func effectiveBlockQuic(data *ProxyData) string {
+	if data == nil || data.BlockQuic == "" {
+		return DefaultBlockQuic
+	}
+	if data.BlockQuic == "none" {
+		return ""
+	}
+	return data.BlockQuic
+}
+
 func snellMode(data *ProxyData) string {
 	if data == nil {
 		return "default"

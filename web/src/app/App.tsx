@@ -16,7 +16,7 @@ function Pages() {
     <>
       <div className={onCanvas ? 'contents' : 'hidden'}>
         <ReactFlowProvider>
-          <GraphPage />
+          <GraphPage active={onCanvas} />
         </ReactFlowProvider>
       </div>
       <Routes>

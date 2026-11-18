@@ -1,6 +1,8 @@
 package server
 
 import (
+	"bufio"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -8,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/tbxark/proxy/internal/ops"
 )
@@ -275,5 +278,45 @@ func TestParseConfigsNormalisesDefaultsAndRejectsInvalidInput(t *testing.T) {
 	e1 := parsedEdges[1].(map[string]any)
 	if e0["id"] == "" || e1["id"] == "" || e0["id"] == e1["id"] || e0["sourceHandle"] != "out" || e1["sourceHandle"] != "out" {
 		t.Fatalf("normalized edges = %#v", parsedEdges)
+	}
+}
+
+func TestConfigsPushesRevisionOverSSEAndChecksExactJSONMediaType(t *testing.T) {
+	f := newFixture(t)
+	configsPath := filepath.Join(filepath.Dir(f.statePath), "configs.json")
+
+	// Content-Type parsing accepts parameters and rejects distinct subtypes sharing the prefix.
+	res, _ := f.do("POST", "/api/configs/parse", `{"version":1,"templates":[],"nodes":[],"edges":[]}`, map[string]string{"Content-Type": "Application/JSON; charset=utf-8"})
+	if res.StatusCode != 200 {
+		t.Errorf("application/json with charset got %d, want 200", res.StatusCode)
+	}
+	res, _ = f.do("POST", "/api/configs/parse", `{}`, map[string]string{"Content-Type": "application/json-patch+json"})
+	if res.StatusCode != 415 {
+		t.Errorf("application/json-patch+json got %d, want 415", res.StatusCode)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", f.ts.URL+"/api/configs/events", nil)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	reader := bufio.NewReader(res.Body)
+	next := func() string {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = reader.ReadString('\n')
+		return strings.TrimSpace(line)
+	}
+	if got := next(); got != "data: missing" {
+		t.Fatalf("first = %q", got)
+	}
+	time.AfterFunc(50*time.Millisecond, func() { _ = os.WriteFile(configsPath, []byte("{}"), 0o600) })
+	if got := next(); !strings.HasPrefix(got, "data: ") || got == "data: missing" {
+		t.Errorf("second = %q", got)
 	}
 }

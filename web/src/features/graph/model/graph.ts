@@ -16,6 +16,12 @@ export const PROXY_PROTOCOLS: readonly ProxyProtocol[] = [...CLIENT_PROTOCOLS, '
 /** The ciphers of shadowsocks; the 2022 ones take a base64 key of a fixed size, the others any password. */
 export const SHADOWSOCKS_METHODS = ['2022-blake3-aes-128-gcm', '2022-blake3-aes-256-gcm', '2022-blake3-chacha20-poly1305', 'aes-128-gcm', 'aes-256-gcm', 'chacha20-ietf-poly1305'] as const;
 
+export const DEFAULT_HYSTERIA_MBPS = 100;
+export const SURGE_IP_VERSIONS = ['v4-only', 'v6-only', 'dual', 'prefer-v4', 'prefer-v6', 'none'] as const;
+export type SurgeIPVersion = (typeof SURGE_IP_VERSIONS)[number];
+export const SURGE_BLOCK_QUIC = ['on', 'off', 'auto', 'none'] as const;
+export type SurgeBlockQuic = (typeof SURGE_BLOCK_QUIC)[number];
+
 /** Protocols that identify their users by UUID (and so have one), and protocols that authenticate with a password. */
 export const usesUUID = (protocol: string) => protocol === 'vless' || protocol === 'vmess' || protocol === 'tuic';
 export const takesPassword = (protocol: string) => protocol !== 'vless' && protocol !== 'vmess';
@@ -29,6 +35,13 @@ export interface ProxyData {
   uuid?: string;
   /** The cipher of shadowsocks. */
   method?: string;
+  /** Hysteria2 Brutal bandwidth in Mbps; omitted defaults to 100, 0 disables Brutal (BBR). */
+  upMbps?: number;
+  downMbps?: number;
+  /** Surge per-proxy ip-version; omitted defaults to v4-only, "none" omits it. */
+  ipVersion?: SurgeIPVersion;
+  /** Surge per-proxy block-quic; omitted defaults to on, "none" omits it. */
+  blockQuic?: SurgeBlockQuic;
   /** Public ports: `443`, `989, 1989` or `9000-9005`. One inbound and one client node per port. */
   ports: string;
   /** Extra native sing-box inbound fields (advanced). */
@@ -152,7 +165,7 @@ export function splitWireKept(data: unknown, handle: string): boolean {
 
 /**
  * What a card does. Every kind of card belongs to one category and a category has one colour (see
- * components/nodes/categories.ts), so the canvas reads at a glance. A frame only holds cards of a single category, and
+ * nodes/categories.ts), so the canvas reads at a glance. A frame only holds cards of a single category, and
  * is drawn in that category's colour: there is no colour to pick.
  *  proxy   the proxies and the deploy sets that carry them to servers
  *  server  the servers they run on

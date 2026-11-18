@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"cmp"
 	"fmt"
 	"net/netip"
 	"path"
@@ -107,7 +108,7 @@ var (
 	sshHostRe   = regexp.MustCompile(`^[A-Za-z0-9_][\w.@:-]*$`)
 	containerRe = regexp.MustCompile(`^[A-Za-z0-9][\w.-]*$`)
 	hostLabelRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
-	groupNameRe = regexp.MustCompile(`^[\w.-]+$`)
+	groupNameRe = regexp.MustCompile(`^[A-Za-z0-9_][\w.-]*$`)
 	placeholder = regexp.MustCompile(`\{(\w+)\}`)
 )
 
@@ -315,17 +316,11 @@ func Resolve(g *Graph) *Resolved {
 		if !data.Enabled {
 			continue
 		}
-		orDefault := func(value, fallback string) string {
-			if value != "" {
-				return value
-			}
-			return fallback
-		}
 		settings := ServerSettings{
-			Container:  orDefault(data.SingboxContainer, DefaultContainer),
-			ConfigPath: orDefault(data.SingboxPath, DefaultConfig),
-			CertPath:   orDefault(data.CertPath, DefaultCert),
-			KeyPath:    orDefault(data.KeyPath, DefaultKey),
+			Container:  cmp.Or(data.SingboxContainer, DefaultContainer),
+			ConfigPath: cmp.Or(data.SingboxPath, DefaultConfig),
+			CertPath:   cmp.Or(data.CertPath, DefaultCert),
+			KeyPath:    cmp.Or(data.KeyPath, DefaultKey),
 		}
 		wildcard, hasWildcard := "", false
 		if strings.HasPrefix(data.Domain, "*.") {
@@ -424,6 +419,12 @@ func Resolve(g *Graph) *Resolved {
 				}
 				fail(node.ID, "%s: %s is required", label, what)
 			}
+			if data.IPVersion != "" && !slices.Contains(surgeIPVersions, data.IPVersion) {
+				fail(node.ID, "%s: ipVersion must be one of %s", label, strings.Join(surgeIPVersions, ", "))
+			}
+			if data.BlockQuic != "" && !slices.Contains(surgeBlockQuics, data.BlockQuic) {
+				fail(node.ID, "%s: blockQuic must be one of %s", label, strings.Join(surgeBlockQuics, ", "))
+			}
 		}
 		// Snell v6 requires a PSK of 12 to 255 bytes and optional pacing mode.
 		if data.Protocol == "snell" {
@@ -435,6 +436,11 @@ func Resolve(g *Graph) *Resolved {
 				if !isStr || (mode != "" && !slices.Contains(snellModes, mode)) {
 					fail(node.ID, "%s: mode must be one of %s", label, strings.Join(snellModes, ", "))
 				}
+			}
+		}
+		if data.Protocol == "hysteria2" {
+			if _, _, ok := hysteriaBandwidth(data); !ok {
+				fail(node.ID, "%s: set both up and down bandwidth as positive integers, or both 0 for BBR", label)
 			}
 		}
 		if data.Protocol == "shadowsocks" {
@@ -691,7 +697,7 @@ func Resolve(g *Graph) *Resolved {
 			fail(node.ID, "The output directory contains invalid characters")
 		}
 		if !groupNameRe.MatchString(data.Group) {
-			fail(node.ID, "Group name %q may only contain letters, digits, \"_\", \"-\" and \".\"", data.Group)
+			fail(node.ID, "Group name %q must start with a letter, digit or \"_\" and contain only letters, digits, \"_\", \"-\" and \".\"", data.Group)
 		}
 		if groups[data.Group] {
 			fail(node.ID, "Another subscription is also named %q", data.Group)

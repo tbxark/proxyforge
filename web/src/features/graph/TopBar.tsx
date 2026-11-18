@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useReactFlow } from '@xyflow/react';
 import { AlertTriangle, CheckCircle2, Ellipsis, Redo2, Undo2, ChevronDown, Download, FileJson, FlaskConical, Grid3x3, Loader2, Plus, Rocket, SlidersHorizontal, Trash2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
@@ -5,10 +6,12 @@ import { AppHeader } from '@/shared/layout/AppHeader.tsx';
 import type { InspectorTabDef } from '@/shared/layout/AppHeader.tsx';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
+import { ConfirmDialog } from '@/shared/ui/confirm-dialog.tsx';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu';
 import type { Graph, NodeKind } from '@/features/graph/model/index.ts';
 import { fetchSample, importGraph as parseImported } from '@/features/graph/api.ts';
 import { downloadBlob, pickTextFile } from '@/shared/lib/files.ts';
+import { MOD, SHIFT_KEY, SHIFT_MOD } from '@/shared/lib/shortcuts.ts';
 import { toGraph, useGraphStore } from '@/features/graph/store/graph.ts';
 import { redo, undo, useHistoryStore } from '@/features/graph/store/history.ts';
 import { useUiStore } from '@/features/graph/store/ui.ts';
@@ -28,13 +31,13 @@ const SYNC_LABEL: Record<SyncState, string> = {
 /** The canvas gestures and keys, listed in the More menu rather than drawn over the canvas. */
 const SHORTCUTS: Array<[keys: string, action: string]> = [
   ['Drag', 'Box-select'],
-  ['Shift / ⌘ click', 'Multi-select'],
-  ['⌘A', 'Select all'],
-  ['⌘G / ⇧⌘G', 'Group / ungroup'],
-  ['⌘Z / ⇧⌘Z', 'Undo / redo'],
-  ['⌘S', 'Save now'],
+  [`${SHIFT_KEY} / ${MOD} click`, 'Multi-select'],
+  [`${MOD}A`, 'Select all'],
+  [`${MOD}G / ${SHIFT_MOD}G`, 'Group / ungroup'],
+  [`${MOD}Z / ${SHIFT_MOD}Z`, 'Undo / redo'],
+  [`${MOD}S`, 'Save now'],
   ['Space / middle drag', 'Pan'],
-  ['⇧F10', 'Menu for selected node'],
+  [`${SHIFT_KEY}F10`, 'Menu for selected node'],
   ['Esc', 'Clear selection'],
 ];
 
@@ -48,6 +51,7 @@ interface Props {
 }
 
 export function TopBar({ deployRunning, backend, sync, onReplace, onClear }: Props) {
+  const [confirmClear, setConfirmClear] = useState(false);
   const canUndo = useHistoryStore(s => s.canUndo);
   const canRedo = useHistoryStore(s => s.canRedo);
   const { screenToFlowPosition } = useReactFlow();
@@ -128,8 +132,8 @@ export function TopBar({ deployRunning, backend, sync, onReplace, onClear }: Pro
       </DropdownMenu>
 
       <div className="flex items-center gap-0.5 rounded-lg border bg-background p-0.5 shadow-xs">
-        <Button variant="ghost" size="icon-xs" title="Undo (⌘Z)" aria-label="Undo" disabled={!canUndo} onClick={undo}><Undo2 /></Button>
-        <Button variant="ghost" size="icon-xs" title="Redo (⇧⌘Z)" aria-label="Redo" disabled={!canRedo} onClick={redo}><Redo2 /></Button>
+        <Button variant="ghost" size="icon-xs" title={`Undo (${MOD}Z)`} aria-label="Undo" disabled={!canUndo} onClick={undo}><Undo2 /></Button>
+        <Button variant="ghost" size="icon-xs" title={`Redo (${SHIFT_MOD}Z)`} aria-label="Redo" disabled={!canRedo} onClick={redo}><Redo2 /></Button>
         <span className="mx-0.5 h-4 w-px bg-border" aria-hidden />
         <Button
           variant="ghost"
@@ -164,12 +168,7 @@ export function TopBar({ deployRunning, backend, sync, onReplace, onClear }: Pro
           </div>
         ))}
         <DropdownMenuSeparator />
-        <DropdownMenuItem
-          className="text-red-400"
-          onSelect={() => {
-            if (confirm('Clear the canvas? This overwrites the graph file on disk.')) onClear();
-          }}
-        >
+        <DropdownMenuItem className="text-red-400" onSelect={() => setConfirmClear(true)}>
           <Trash2 />Clear canvas
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -177,13 +176,24 @@ export function TopBar({ deployRunning, backend, sync, onReplace, onClear }: Pro
   );
 
   return (
-    <AppHeader
-      status={status}
-      actions={actions}
-      tabs={tabs}
-      active={tab}
-      onSelect={id => toggleTab(id as InspectorTab)}
-      menu={menu}
-    />
+    <>
+      <AppHeader
+        status={status}
+        actions={actions}
+        tabs={tabs}
+        active={tab}
+        onSelect={id => toggleTab(id as InspectorTab)}
+        menu={menu}
+      />
+      <ConfirmDialog
+        open={confirmClear}
+        onOpenChange={setConfirmClear}
+        title="Clear proxy canvas?"
+        description="This removes every node and wire and overwrites graph.json on disk."
+        confirmLabel="Clear canvas"
+        danger
+        onConfirm={onClear}
+      />
+    </>
   );
 }

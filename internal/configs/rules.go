@@ -1,7 +1,9 @@
 package configs
 
 import (
+	"errors"
 	"fmt"
+	neturl "net/url"
 	"path"
 	"strings"
 
@@ -9,16 +11,18 @@ import (
 )
 
 // The rules are written once, as a Surge rule list; Clash and sing-box get them as remote rule sets, which their
-// hosts serve in each client's own format next to the Surge lists.
+// hosts serve in each client's own format next to the Surge lists (overridable per Rules node or in configs.json).
 
-// singboxURLRewrites turn a Surge list URL into the matching sing-box rule-set URL, each applied once, in order.
-var singboxURLRewrites = [][2]string{
-	{"fuxxofruler.tbxark.com/Surge/", "fuxxofruler-sb.tbxark.com/"},
-	{"fuxxmyruler.tbxark.com/proxy/Surge", "fuxxmyruler.tbxark.com/proxy/SingBox"},
-	{".list", ".srs"},
-	{"_Domain", ""},
-	{"_Resolve", ""},
-}
+var (
+	defaultClashRewrites = []URLRewrite{
+		{From: "/Surge/", To: "/Clash/"},
+		{From: ".list", To: ".yaml"},
+	}
+	defaultSingboxRewrites = []URLRewrite{
+		{From: "/Surge/", To: "/SingBox/"},
+		{From: ".list", To: ".srs"},
+	}
+)
 
 // RulesValue is a rule list in the shape of each client. Templates reach it as the value of a rules slot.
 type RulesValue struct {
@@ -57,9 +61,9 @@ func parseRuleSetLines(text string) []ruleSetLine {
 	return lines
 }
 
-// uniqueName is the provider name for a file: its base name without the extension, with `_2`, `_3` ... for repeats.
-func uniqueName(counts map[string]int, url, ext string) string {
-	name := strings.Replace(path.Base(url), ext, "", 1)
+// uniqueName is the provider name for a file path: its base name without the extension, with `_2`, `_3` ... for repeats.
+func uniqueName(counts map[string]int, urlPath, ext string) string {
+	name := strings.TrimSuffix(path.Base(urlPath), ext)
 	counts[name]++
 	if counts[name] > 1 {
 		name = fmt.Sprintf("%s_%d", name, counts[name])
@@ -67,32 +71,70 @@ func uniqueName(counts map[string]int, url, ext string) string {
 	return name
 }
 
-func newRulesValue(surge string) (*RulesValue, error) {
+func applyRewrites(u *neturl.URL, rules []URLRewrite) (neturl.URL, error) {
+	rewritten := *u
+	hostPath := rewritten.Host + rewritten.Path
+	for _, r := range rules {
+		if r.From == "" {
+			return neturl.URL{}, errors.New(`rule-set URL rewrite "from" cannot be empty`)
+		}
+		hostPath = strings.Replace(hostPath, r.From, r.To, 1)
+	}
+	if host, p, ok := strings.Cut(hostPath, "/"); ok {
+		rewritten.Host = host
+		rewritten.Path = "/" + p
+	} else {
+		rewritten.Host = hostPath
+		rewritten.Path = ""
+	}
+	rewritten.RawPath = ""
+	if rewritten.Host == "" {
+		return neturl.URL{}, fmt.Errorf("URL rewrite left empty host for %q", u.String())
+	}
+	return rewritten, nil
+}
+
+func newRulesValue(surge string, opts RulesOptions) (*RulesValue, error) {
+	clashRules := opts.ClashRewrites
+	if clashRules == nil {
+		clashRules = defaultClashRewrites
+	}
+	sbRules := opts.SingboxRewrites
+	if sbRules == nil {
+		sbRules = defaultSingboxRewrites
+	}
 	rules := &RulesValue{Surge: surge, SingboxRules: []any{}, SingboxRuleSet: []any{}}
 	clashCounts, singboxCounts := map[string]int{}, map[string]int{}
 	var providers, items []string
 	for _, line := range parseRuleSetLines(surge) {
-		if !strings.HasPrefix(line.url, "http") {
+		parsed, err := neturl.Parse(line.url)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 			return nil, fmt.Errorf("%q is not a URL", line.url)
 		}
 
-		url := strings.Replace(line.url, "/Surge/", "/Clash/", 1)
-		url = strings.Replace(url, ".list", ".yaml", 1)
-		name := uniqueName(clashCounts, url, ".yaml")
+		clashURL, err := applyRewrites(parsed, clashRules)
+		if err != nil {
+			return nil, err
+		}
+		name := uniqueName(clashCounts, clashURL.Path, ".yaml")
 		behavior := "classical"
 		if line.domainSet {
 			behavior = "domain"
 		}
-		providers = append(providers, fmt.Sprintf("  %s:\n    type: http\n    url: %s\n    interval: 600\n    behavior: %s\n    format: yaml\n    size-limit: 0", name, jsonobj.Quote(url), behavior))
+		providers = append(providers, fmt.Sprintf("  %s:\n    type: http\n    url: %s\n    interval: 600\n    behavior: %s\n    format: yaml\n    size-limit: 0", name, jsonobj.Quote(clashURL.String()), behavior))
 		items = append(items, fmt.Sprintf("  - RULE-SET,%s,%s", name, line.policy))
 
-		url = line.url
-		for _, r := range singboxURLRewrites {
-			url = strings.Replace(url, r[0], r[1], 1)
+		sbURL, err := applyRewrites(parsed, sbRules)
+		if err != nil {
+			return nil, err
 		}
-		name = uniqueName(singboxCounts, url, ".srs")
+		name = uniqueName(singboxCounts, sbURL.Path, ".srs")
 		rules.SingboxRules = append(rules.SingboxRules, jsonobj.O("rule_set", name, "outbound", line.policy))
-		rules.SingboxRuleSet = append(rules.SingboxRuleSet, jsonobj.O("tag", name, "type", "remote", "format", "binary", "url", url, "download_detour", "Proxy"))
+		ruleSet := jsonobj.O("tag", name, "type", "remote", "format", "binary", "url", sbURL.String())
+		if opts.DownloadDetour != "" {
+			ruleSet = ruleSet.Set("download_detour", opts.DownloadDetour)
+		}
+		rules.SingboxRuleSet = append(rules.SingboxRuleSet, ruleSet)
 	}
 	rules.Clash = "rule-providers:\n" + strings.Join(providers, "\n") + "\n\nrules:\n" + strings.Join(items, "\n")
 	return rules, nil

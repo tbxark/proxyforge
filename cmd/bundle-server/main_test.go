@@ -101,3 +101,71 @@ func TestRunServesWithCustomRedirectAndShutsDownOnCancel(t *testing.T) {
 		t.Fatal("runWith did not shut down promptly")
 	}
 }
+
+func TestRunReturns404ByDefaultWithoutRedirect(t *testing.T) {
+	bundlePath := filepath.Join(t.TempDir(), "bundle.txt")
+	if err := os.WriteFile(bundlePath, []byte("abc"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = w.Close()
+		_ = r.Close()
+	}()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- runWith(ctx, []string{"-addr", "127.0.0.1:0", "-configs", bundlePath}, w)
+	}()
+
+	urlCh := make(chan string, 1)
+	urlRe := regexp.MustCompile(`http://127\.0\.0\.1:\d+`)
+	go func() {
+		br := bufio.NewReader(r)
+		for {
+			line, err := br.ReadString('\n')
+			if m := urlRe.FindString(line); m != "" {
+				urlCh <- m
+				_, _ = io.Copy(io.Discard, br)
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+
+	var baseURL string
+	select {
+	case baseURL = <-urlCh:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for bundle-server listen URL")
+	}
+
+	client := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	resp, err := client.Get(baseURL + "/unknown")
+	if err != nil {
+		t.Fatalf("GET /unknown failed: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("default response = %d, want 404", resp.StatusCode)
+	}
+
+	cancel()
+	select {
+	case err := <-errCh:
+		_ = w.Close()
+		if err != nil {
+			t.Fatalf("runWith returned error: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("runWith did not shut down promptly")
+	}
+}

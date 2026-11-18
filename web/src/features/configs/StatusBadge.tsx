@@ -10,10 +10,10 @@ export function ConfigsStatus() {
   const dirty = useConfigsStore(isDirty);
   const { status, path, saving, saveError, conflict } = useConfigsStore(useShallow(s => ({ status: s.status, path: s.path, saving: s.saving, saveError: s.saveError, conflict: s.conflict })));
   if (status !== 'ready') return null;
-  const label = saving ? 'Saving…' : saveError ? 'Save failed' : dirty ? 'Unsaved changes' : 'Saved';
+  const label = saving ? 'Saving…' : conflict ? 'File changed externally' : saveError ? 'Save failed' : dirty ? 'Unsaved changes' : 'Saved';
   return (
     <>
-      <Badge variant={saveError ? 'destructive' : dirty || saving ? 'warning' : 'success'} title={saveError || path}>
+      <Badge variant={conflict || saveError ? 'destructive' : dirty || saving ? 'warning' : 'success'} title={saveError || path}>
         {saving ? <Loader2 className="size-3 animate-spin" /> : saveError || dirty ? <AlertTriangle className="size-3" /> : <CheckCircle2 className="size-3" />}
         <span className="hidden max-w-[18rem] truncate xl:inline-block xl:align-middle">{path.split('/').slice(-2).join('/')} · </span>
         {label}

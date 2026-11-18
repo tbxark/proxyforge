@@ -5,7 +5,7 @@ export type InspectorTab = 'node' | 'files' | 'issues' | 'deploy';
 
 /** A deployment someone asked for (e.g. from a server node) that the deploy panel should show for confirmation. */
 export interface DeployRequest {
-  kind: 'deploy' | 'rollback';
+  kind: 'deploy' | 'rollback' | 'firewall';
   servers: string[];
   /** Changes on every request, so asking twice for the same thing still shows it. */
   id: number;
@@ -23,7 +23,7 @@ interface UiState {
   showTab: (tab: InspectorTab) => void;
   close: () => void;
   /** Show the deploy tab; with servers, ask to deploy exactly those (the panel still asks for confirmation). */
-  openDeploy: (servers?: string[], kind?: 'deploy' | 'rollback') => void;
+  openDeploy: (servers?: string[], kind?: DeployRequest['kind']) => void;
   consumeRequest: () => void;
 }
 

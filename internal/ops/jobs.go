@@ -26,12 +26,23 @@ const keepJobs = 10
 
 // JobManager runs one job at a time (two deployments to the same servers must never interleave) and keeps recent history.
 type JobManager struct {
-	mu   sync.Mutex
-	jobs []*Job
-	subs map[string]map[chan JobEvent]bool
+	mu      sync.Mutex
+	baseCtx context.Context
+	jobs    []*Job
+	subs    map[string]map[chan JobEvent]bool
 }
 
-func NewJobManager() *JobManager { return &JobManager{subs: map[string]map[chan JobEvent]bool{}} }
+func NewJobManager() *JobManager {
+	return NewJobManagerContext(context.Background())
+}
+
+// NewJobManagerContext returns a JobManager whose jobs inherit ctx so graceful shutdown cancels active runs.
+func NewJobManagerContext(ctx context.Context) *JobManager {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return &JobManager{baseCtx: ctx, subs: map[string]map[chan JobEvent]bool{}}
+}
 
 func newID() string {
 	b := make([]byte, 8)
@@ -66,8 +77,12 @@ func (m *JobManager) Start(kind JobKind, run func(ctx context.Context, emit func
 			}
 		}
 	}
+	baseCtx := m.baseCtx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
 	go func() {
-		ok, err := run(context.Background(), emit)
+		ok, err := run(baseCtx, emit)
 		if err != nil {
 			emit(JobEvent{Type: "done", OK: ptr(false), Summary: err.Error()})
 		}

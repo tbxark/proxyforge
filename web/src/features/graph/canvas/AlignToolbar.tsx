@@ -1,6 +1,7 @@
 import { Group, Ungroup, X } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { cn } from '@/shared/lib/utils';
+import { MOD, SHIFT_MOD } from '@/shared/lib/shortcuts.ts';
 import { groupableCategories } from '@/features/graph/store/frames.ts';
 import { layoutTargets, useGraphStore } from '@/features/graph/store/graph.ts';
 import { ALIGN_GROUPS } from './alignTools.tsx';
@@ -40,14 +41,14 @@ export function AlignToolbar() {
       <div className="flex items-center gap-0.5 border-l pl-1">
         <button
           type="button"
-          title={categories > 1 ? 'Only cards of the same type can be grouped: the selected cards are of different types' : 'Group: box the selected cards of one type together, so they can be tidied, moved and collapsed as one (⌘G). Connections and output are unaffected'}
+          title={categories > 1 ? 'Only cards of the same type can be grouped: the selected cards are of different types' : `Group: box the selected cards of one type together, so they can be tidied, moved and collapsed as one (${MOD}G). Connections and output are unaffected`}
           disabled={categories !== 1}
           onClick={group}
           className="flex cursor-pointer items-center gap-1 rounded-md px-2 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent [&_svg]:size-4"
         >
           <Group />Group
         </button>
-        <button type="button" title="Ungroup the selected nodes' group; the nodes are kept (⇧⌘G)" onClick={ungroup} className="cursor-pointer rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground [&_svg]:size-4">
+        <button type="button" title={`Ungroup the selected nodes' group; the nodes are kept (${SHIFT_MOD}G)`} onClick={ungroup} className="cursor-pointer rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground [&_svg]:size-4">
           <Ungroup />
         </button>
       </div>

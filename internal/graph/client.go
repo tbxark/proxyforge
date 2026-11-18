@@ -30,6 +30,10 @@ type ClientNode struct {
 	SkipVerify bool   `json:"skipVerify"`
 	TFO        bool   `json:"tfo"`
 	Mode       string `json:"mode,omitempty"`
+	UpMbps     int    `json:"upMbps,omitempty"`
+	DownMbps   int    `json:"downMbps,omitempty"`
+	IPVersion  string `json:"ipVersion,omitempty"`
+	BlockQuic  string `json:"blockQuic,omitempty"`
 }
 
 // sortClientNodes puts a client list in the order it is shown: heavier servers first, then by server name, then by node
@@ -55,7 +59,11 @@ func SingboxOutbound(n ClientNode) jsonobj.Obj {
 	case "tuic":
 		return jsonobj.O("tag", n.Name, "type", "tuic", "server", n.Host, "server_port", n.Port, "uuid", n.UUID, "password", n.Password, "tls", tls)
 	}
-	o := jsonobj.O("tag", n.Name, "type", n.Protocol, "server", n.Host, "server_port", n.Port, "password", n.Password, "tls", tls)
+	o := jsonobj.O("tag", n.Name, "type", n.Protocol, "server", n.Host, "server_port", n.Port, "password", n.Password)
+	if n.Protocol == "hysteria2" && n.UpMbps > 0 && n.DownMbps > 0 {
+		o = o.Set("up_mbps", n.UpMbps).Set("down_mbps", n.DownMbps)
+	}
+	o = o.Set("tls", tls)
 	// Only trojan takes it: hysteria2 runs over QUIC, and sing-box refuses to start with tcp_fast_open on an anytls outbound.
 	if n.TFO && n.Protocol == "trojan" {
 		o = o.Set("tcp_fast_open", true)
@@ -106,6 +114,8 @@ func mihomoProxy(n ClientNode) jsonobj.Obj {
 		if n.TFO {
 			o = o.Set("tfo", true)
 		}
+	} else if n.UpMbps > 0 && n.DownMbps > 0 {
+		o = o.Set("up", n.UpMbps).Set("down", n.DownMbps)
 	}
 	return o
 }
@@ -137,18 +147,17 @@ func MihomoSubscription(nodes []ClientNode, extras []ExtraNode) (string, error) 
 	return strings.TrimRight(out, "\n") + "\n", nil
 }
 
-// surgeProxy is the mihomo proxy of a node with the Surge-only fields it needs: the QUIC block and IPv4 pinning on
-// the TCP-over-TLS protocols, and the snell mode and connection reuse.
+// surgeProxy is the mihomo proxy of a node with the Surge-only fields it needs (ip-version, block-quic, snell mode and connection reuse).
 func surgeProxy(n ClientNode) jsonobj.Obj {
 	o := mihomoProxy(n)
-	switch n.Protocol {
-	case "trojan", "anytls", "hysteria2":
-		o = o.Set("block-quic", "on")
-	case "snell":
+	if n.Protocol == "snell" {
 		o = o.Set("mode", cmp.Or(n.Mode, "default")).Set("reuse", true)
 	}
-	if n.Protocol == "trojan" || n.Protocol == "anytls" {
-		o = o.Set("ip-version", "v4-only")
+	if n.IPVersion != "" {
+		o = o.Set("ip-version", n.IPVersion)
+	}
+	if n.BlockQuic != "" {
+		o = o.Set("block-quic", n.BlockQuic)
 	}
 	return o
 }
@@ -157,10 +166,16 @@ func surgeProxy(n ClientNode) jsonobj.Obj {
 // in `username`, as in Surge's VLESS manual.
 func surgeVLESS(n ClientNode) string {
 	parts := []string{"vless", n.Host, strconv.Itoa(n.Port), "username=" + n.UUID, "tls=true"}
+	if n.IPVersion != "" {
+		parts = append(parts, "ip-version="+n.IPVersion)
+	}
 	if n.SNI != n.Host {
 		parts = append(parts, "sni="+n.SNI)
 	}
 	parts = append(parts, fmt.Sprintf("skip-cert-verify=%t", n.SkipVerify), "udp-relay=true")
+	if n.BlockQuic != "" {
+		parts = append(parts, "block-quic="+n.BlockQuic)
+	}
 	return n.Name + " = " + strings.Join(parts, ", ")
 }
 

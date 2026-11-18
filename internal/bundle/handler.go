@@ -7,40 +7,36 @@ import (
 	"sync/atomic"
 )
 
-// DefaultRedirect is where every request the bundle cannot answer is sent.
-const DefaultRedirect = "https://tbxark.com/"
-
 // Handler serves GET /{auth}/{key}[?token={specific}], where auth is AUTH_TOKEN, key is a file path inside the bundle
 // and token, when given, decrypts that file. The text is read from src on every request, so a reload is visible at
-// once; the outer layer is decrypted only when the text changes (see unpacker), since key derivation is deliberately
-// slow. Anything else, including a wrong token, redirects to DefaultRedirect.
+// once; the outer layer is cached until the bundle text changes (see unpacker). Unrecognized or unauthorized requests
+// return 404 Not Found.
 func Handler(src *Source) http.Handler {
-	return HandlerWithRedirect(src, DefaultRedirect)
+	return HandlerWithRedirect(src, "")
 }
 
-// HandlerWithRedirect behaves like Handler, sending unrecognized or unauthorized requests to redirectURL
-// (defaulting to DefaultRedirect when empty).
+// HandlerWithRedirect behaves like Handler, but redirects unrecognized or unauthorized requests to redirectURL when
+// non-empty instead of returning 404 Not Found.
 func HandlerWithRedirect(src *Source, redirectURL string) http.Handler {
-	if redirectURL == "" {
-		redirectURL = DefaultRedirect
-	}
 	mux := http.NewServeMux()
 	unpack := &unpacker{}
-	redirectFn := func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, redirectURL, http.StatusFound)
+	denyFn := http.NotFound
+	if redirectURL != "" {
+		denyFn = func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, redirectURL, http.StatusFound)
+		}
 	}
 	mux.HandleFunc("GET /{auth}/{key...}", func(w http.ResponseWriter, r *http.Request) {
-		serveFile(w, r, src.Text(), unpack, redirectFn)
+		serveFile(w, r, src.Text(), unpack, denyFn)
 	})
-	// Without this, ServeMux would answer /{auth} with a 307 to /{auth}/ before the redirect.
-	mux.HandleFunc("/{auth}", redirectFn)
-	mux.HandleFunc("/", redirectFn)
+	// Without this, ServeMux would answer /{auth} with a 307 to /{auth}/ before the deny handler.
+	mux.HandleFunc("/{auth}", denyFn)
+	mux.HandleFunc("/", denyFn)
 	return mux
 }
 
 // unpacker remembers the outer layer of the last bundle text that was opened with the right AUTH_TOKEN. Only a
-// success is kept, so there is at most one entry and guessing tokens cannot grow it; a wrong token still pays for
-// the key derivation.
+// success is kept, so there is at most one entry and guessing tokens cannot grow it.
 type unpacker struct {
 	last     atomic.Pointer[unpacked]
 	decrypts atomic.Int64 // how many times the outer layer was really decrypted
@@ -48,10 +44,10 @@ type unpacker struct {
 
 type unpacked struct {
 	text, auth string
-	entries    map[string]string
+	entries    map[string]Entry
 }
 
-func (u *unpacker) entries(text, auth string) (map[string]string, error) {
+func (u *unpacker) entries(text, auth string) (map[string]Entry, error) {
 	if c := u.last.Load(); c != nil && c.text == text && subtle.ConstantTimeCompare([]byte(c.auth), []byte(auth)) == 1 {
 		return c.entries, nil
 	}
@@ -75,14 +71,23 @@ func serveFile(w http.ResponseWriter, r *http.Request, encrypted string, unpack 
 		redirect(w, r)
 		return
 	}
-	data := entries[key]
-	if token := r.URL.Query().Get("token"); token != "" && data != "" {
+	entry, ok := entries[key]
+	if !ok {
+		redirect(w, r)
+		return
+	}
+	token := r.URL.Query().Get("token")
+	data := entry.Content
+	if entry.Protected {
+		if token == "" {
+			redirect(w, r)
+			return
+		}
 		if data, err = Decrypt(data, token); err != nil {
 			redirect(w, r)
 			return
 		}
-	}
-	if data == "" {
+	} else if token != "" {
 		redirect(w, r)
 		return
 	}

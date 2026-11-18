@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tbxark/proxy/internal/graph"
 	"github.com/tbxark/proxy/internal/probe"
@@ -44,7 +45,7 @@ func okProbe(_ context.Context, nodes []graph.ClientNode) ([]probe.Result, error
 }
 
 func testDeps(h *fakeHost, probe func(context.Context, []graph.ClientNode) ([]probe.Result, error)) Deps {
-	return Deps{RemoteFor: func(string) Remote { return h.remote }, Probe: probe, ObserveSeconds: 0.2}
+	return Deps{RemoteFor: func(string) Remote { return h.remote }, Probe: probe, ObserveSeconds: 0.01}
 }
 
 func runOp(t *testing.T, kind JobKind, result *graph.CompileResult, options JobOptions, deps Deps) (bool, []JobEvent) {
@@ -232,7 +233,7 @@ func TestFirewallPreviewAndApply(t *testing.T) {
 	assertEqual(t, steps(events), []string{"firewall-plan:ok"})
 	assertEqual(t, h.rules(t), []string{"22/tcp|", "80|", "443|"})
 	_, events = runOp(t, KindFirewall, result, JobOptions{}, testDeps(h, okProbe))
-	assertEqual(t, steps(events), []string{"firewall-plan:ok", "firewall-open:ok", "firewall-prune:ok"})
+	assertEqual(t, steps(events), []string{"firewall-open:ok", "firewall-prune:ok"})
 	if got := strings.Join(h.rules(t), " "); !strings.Contains(got, "8400/tcp|proxy-graph") {
 		t.Errorf("rules = %s", got)
 	}
@@ -430,4 +431,27 @@ func TestTransportErrorInRollbackOrRestoreDoesNotEmitDuplicateErrorStep(t *testi
 			t.Fatalf("expected sing-box/rollback:failed in %v", got)
 		}
 	})
+}
+
+func TestJobManagerContextCancelsRunningJobs(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	jm := NewJobManagerContext(ctx)
+	started := make(chan struct{})
+	done := make(chan struct{})
+	_, err := jm.Start(KindDeploy, func(runCtx context.Context, _ func(JobEvent)) (bool, error) {
+		close(started)
+		<-runCtx.Done()
+		close(done)
+		return false, runCtx.Err()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("job context was not cancelled when JobManager base context closed")
+	}
 }

@@ -48,19 +48,6 @@ func doctor(home, graphPath string) (*graph.CompileResult, error) {
 	return result, nil
 }
 
-// doctorRemote checks the selected deployments without changing remote state.
-func doctorRemote(ctx context.Context, graphPath string, servers []string, connect func(string) ops.Remote) error {
-	g, err := store.Read(graphPath)
-	if err != nil {
-		return err
-	}
-	result := graph.Compile(g)
-	if result.HasErrors() {
-		return fmt.Errorf("graph has errors; fix them before checking servers")
-	}
-	return doctorRemoteResult(ctx, result, servers, connect)
-}
-
 func doctorRemoteResult(ctx context.Context, result *graph.CompileResult, servers []string, connect func(string) ops.Remote) error {
 	plan, err := ops.SelectDeployments(result, servers)
 	if err != nil {

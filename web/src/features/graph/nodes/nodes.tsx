@@ -7,8 +7,8 @@ import { Button } from '@/shared/ui/button';
 import { Input, Textarea } from '@/shared/ui/input';
 import { Select } from '@/shared/ui/select';
 import { Switch } from '@/shared/ui/switch';
-import { CATEGORIES, CATEGORY_LABELS, CATEGORY_OF, CLIENT_PROTOCOLS, PROXY_PROTOCOLS, SERVER_DEFAULTS, SHADOWSOCKS_METHODS, SPLIT_MODES, SPLIT_MODE_LABELS, handleTone, hostName, parsePorts, isPort, splitHandle, takesPassword, transportsOf, usesUUID } from '@/features/graph/model/index.ts';
-import type { ExtraNode, HubData, NodeKind, SplitData, SplitMode, ProxyData, ProxyProtocol, RelayData, ServerData, SubscriptionData, WarpData } from '@/features/graph/model/index.ts';
+import { CATEGORIES, CATEGORY_LABELS, CATEGORY_OF, CLIENT_PROTOCOLS, DEFAULT_HYSTERIA_MBPS, PROXY_PROTOCOLS, SERVER_DEFAULTS, SHADOWSOCKS_METHODS, SPLIT_MODES, SPLIT_MODE_LABELS, handleTone, hostName, parsePorts, isPort, splitHandle, takesPassword, transportsOf, usesUUID } from '@/features/graph/model/index.ts';
+import type { ExtraNode, HubData, NodeKind, SplitData, SplitMode, ProxyData, ProxyProtocol, RelayData, ServerData, SubscriptionData, SurgeBlockQuic, SurgeIPVersion, WarpData } from '@/features/graph/model/index.ts';
 import { cn } from '@/shared/lib/utils';
 import { toGraph, useGraphStore } from '@/features/graph/store/graph.ts';
 import { secret, writeFiles } from '@/features/graph/api.ts';
@@ -34,6 +34,55 @@ const PROTOCOL_TITLES: Record<ProxyProtocol, string> = {
 };
 const PROTOCOL_OPTIONS = PROXY_PROTOCOLS.map(value => ({ value, label: PROTOCOL_TITLES[value] }));
 const SHADOWSOCKS_OPTIONS = SHADOWSOCKS_METHODS.map(value => ({ value, label: value }));
+const SURGE_IP_VERSION_OPTIONS: Array<{ value: SurgeIPVersion; label: string }> = [
+  { value: 'v4-only', label: 'v4-only (default)' },
+  { value: 'dual', label: 'dual' },
+  { value: 'prefer-v4', label: 'prefer-v4' },
+  { value: 'prefer-v6', label: 'prefer-v6' },
+  { value: 'v6-only', label: 'v6-only' },
+  { value: 'none', label: 'Omit' },
+];
+const SURGE_BLOCK_QUIC_OPTIONS: Array<{ value: SurgeBlockQuic; label: string }> = [
+  { value: 'on', label: 'on (default)' },
+  { value: 'auto', label: 'auto' },
+  { value: 'off', label: 'off' },
+  { value: 'none', label: 'Omit' },
+];
+
+/** Whole non-negative number input where clearing resets the field to undefined (use default). */
+function OptionalIntInput({
+  value,
+  onChange,
+  placeholder,
+}: {
+  value?: number;
+  onChange: (value: number | undefined) => void;
+  placeholder: string;
+}) {
+  const text = value === undefined ? '' : String(value);
+  const [draft, setDraft] = useState(text);
+  useEffect(() => { setDraft(text); }, [text]);
+  return (
+    <Input
+      type="text"
+      inputMode="numeric"
+      className="font-mono"
+      value={draft}
+      placeholder={placeholder}
+      onChange={(e) => {
+        const next = e.target.value;
+        if (next === '') {
+          setDraft('');
+          onChange(undefined);
+          return;
+        }
+        if (!/^\d+$/.test(next)) return;
+        setDraft(next);
+        onChange(Number.parseInt(next, 10));
+      }}
+    />
+  );
+}
 
 // ---------------------------------------------------------------- proxy
 
@@ -94,7 +143,7 @@ export function ProxyNode({ id, data, selected }: NodeProps) {
     <NodeShell
       id={id}
       title={isLocal ? `Local inbound (${d.protocol})` : `${protoTitle} proxy`}
-      subtitle={isLocal ? `127.0.0.1:${d.ports}` : `Client node: ${protoTitle}-server-port`}
+      subtitle={isLocal ? `127.0.0.1:${d.ports}` : `Client node: server-${protoTitle}-port`}
       icon={<Network />}
       kind="proxy"
       selected={selected}
@@ -155,18 +204,38 @@ export function ProxyNode({ id, data, selected }: NodeProps) {
           )}
         </div>
       )}
+      {d.protocol === 'hysteria2' && (
+        <div className="grid grid-cols-2 gap-2.5">
+          <Field label="Up (Mbps)" hint={`Default ${DEFAULT_HYSTERIA_MBPS}; both 0 = BBR`}>
+            <OptionalIntInput value={d.upMbps} placeholder={String(DEFAULT_HYSTERIA_MBPS)} onChange={upMbps => update({ upMbps })} />
+          </Field>
+          <Field label="Down (Mbps)" hint={`Default ${DEFAULT_HYSTERIA_MBPS}; both 0 = BBR`}>
+            <OptionalIntInput value={d.downMbps} placeholder={String(DEFAULT_HYSTERIA_MBPS)} onChange={downMbps => update({ downMbps })} />
+          </Field>
+        </div>
+      )}
       <div className="-mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-snug text-muted-foreground">
         <Transports protocol={d.protocol} />
         {valid
           ? <span className="font-mono">Uses {transportsOf(d.protocol).flatMap(t => ports.map(p => `${p}/${t}`)).slice(0, 8).join(' ')}{ports.length * transportsOf(d.protocol).length > 8 && ' …'}{isLocal && ' (local only)'}</span>
           : <span className="text-red-400">Format: 443 · 989, 1989 · 9000-9005</span>}
       </div>
-      <Advanced title="Advanced (output files, extra fields)">
+      <Advanced title="Advanced (output files, Surge, extra fields)">
         {!isLocal && (
           <label className="flex items-center justify-between gap-2">
             <span className="text-[11px] text-muted-foreground">Publish to client subscriptions</span>
             <Switch checked={d.publish !== false} onCheckedChange={publish => update({ publish })} />
           </label>
+        )}
+        {!isLocal && (
+          <div className="grid grid-cols-2 gap-2.5">
+            <Field label="Surge ip-version">
+              <Select value={d.ipVersion ?? 'v4-only'} options={SURGE_IP_VERSION_OPTIONS} onValueChange={v => update({ ipVersion: v === 'v4-only' ? undefined : v })} />
+            </Field>
+            <Field label="Surge block-quic">
+              <Select value={d.blockQuic ?? 'on'} options={SURGE_BLOCK_QUIC_OPTIONS} onValueChange={v => update({ blockQuic: v === 'on' ? undefined : v })} />
+            </Field>
+          </div>
         )}
         {!isLocal && <ProxyOutput id={id} data={d} />}
         <JsonField
@@ -272,22 +341,34 @@ function useOccupiedPorts(serverId: string): string[] {
   return [...used].sort((x, y) => parseInt(x) - parseInt(y) || x.localeCompare(y));
 }
 
-/** A controlled number that still lets you type a leading minus. An empty or half-typed value stays on screen until it is a whole number. */
-function WeightInput({ value, onChange }: { value: number; onChange: (weight: number) => void }) {
+/** A controlled whole-number input that keeps empty or in-progress '-' text on screen until a complete integer is typed. */
+function IntInput({
+  value,
+  onChange,
+  allowNegative = false,
+  placeholder = '0',
+}: {
+  value: number;
+  onChange: (value: number) => void;
+  allowNegative?: boolean;
+  placeholder?: string;
+}) {
   const [draft, setDraft] = useState(String(value));
   useEffect(() => { setDraft(String(value)); }, [value]);
+  const pattern = allowNegative ? /^-?\d+$/ : /^\d+$/;
   return (
     <Input
       type="text"
       inputMode="numeric"
       className="font-mono"
       value={draft}
-      placeholder="0"
+      placeholder={placeholder}
       onChange={(e) => {
         const text = e.target.value;
-        if (text !== '' && text !== '-' && !/^-?\d+$/.test(text)) return;
+        const partial = text === '' || (allowNegative && text === '-');
+        if (!partial && !pattern.test(text)) return;
         setDraft(text);
-        if (/^-?\d+$/.test(text)) onChange(Number.parseInt(text, 10));
+        if (pattern.test(text)) onChange(Number.parseInt(text, 10));
       }}
     />
   );
@@ -337,7 +418,7 @@ export function ServerNode({ id, data, selected }: NodeProps) {
         </Field>
       </div>
       <Field label="Weight" hint="Heavier servers come first in client lists; equal weights sort by name">
-        <WeightInput value={d.weight} onChange={weight => update({ weight })} />
+        <IntInput value={d.weight} allowNegative onChange={weight => update({ weight })} />
       </Field>
       <Field label="Domain">
         <Input
@@ -433,7 +514,7 @@ export function WarpNode({ id, data, selected }: NodeProps) {
           <Input className="font-mono" value={d.host} onChange={e => update({ host: e.target.value })} />
         </Field>
         <Field label="Port">
-          <Input className="font-mono" value={String(d.port)} onChange={e => update({ port: Number(e.target.value) || 0 })} />
+          <IntInput value={d.port} placeholder="2080" onChange={port => update({ port })} />
         </Field>
       </div>
     </NodeShell>

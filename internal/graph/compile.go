@@ -92,6 +92,12 @@ func clientNode(proxy *DeployedProxy, endpoint *Endpoint) ClientNode {
 			mode = m
 		}
 	}
+	var upMbps, downMbps int
+	if proxy.Data.Protocol == "hysteria2" {
+		if up, down, ok := hysteriaBandwidth(proxy.Data); ok {
+			upMbps, downMbps = up, down
+		}
+	}
 	return ClientNode{
 		Name:       endpointName(proxy, endpoint),
 		ServerName: proxy.Server.Data.Name,
@@ -107,6 +113,10 @@ func clientNode(proxy *DeployedProxy, endpoint *Endpoint) ClientNode {
 		SkipVerify: proxy.Server.Data.SkipVerify,
 		TFO:        proxy.Data.Protocol != "hysteria2",
 		Mode:       mode,
+		UpMbps:     upMbps,
+		DownMbps:   downMbps,
+		IPVersion:  effectiveIPVersion(proxy.Data),
+		BlockQuic:  effectiveBlockQuic(proxy.Data),
 	}
 }
 

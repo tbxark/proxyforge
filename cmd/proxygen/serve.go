@@ -34,6 +34,7 @@ func serveWith(ctx context.Context, graphPath string, o *options, stdout io.Writ
 		return err
 	}
 	handler := server.New(server.Options{
+		BaseContext:  ctx,
 		StatePath:    graphPath,
 		ConfigsPath:  configsPath,
 		UI:           ui,

@@ -1,14 +1,15 @@
 import { Handle, Position, useUpdateNodeInternals } from '@xyflow/react';
 import type { NodeProps } from '@xyflow/react';
 import { FileCog, FileText, Link2, ListFilter, Trash2 } from 'lucide-react';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
+import { Advanced, Field } from '@/shared/ui/fields.tsx';
 import { Input, Textarea } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
 import { Select } from '@/shared/ui/select';
 import { Switch } from '@/shared/ui/switch';
-import { TEMPLATE_FORMATS } from '@/features/configs/model.ts';
-import type { ConfigData, ConfigNodeKind, LinkData, RulesData, SlotKind, TemplateFormat, TextData } from '@/features/configs/model.ts';
+import { TEMPLATE_FORMATS, formatRewrites, parseRewrites } from '@/features/configs/model.ts';
+import type { ConfigData, ConfigNodeKind, LinkData, RulesData, SlotKind, TemplateFormat, TextData, URLRewrite } from '@/features/configs/model.ts';
 import { cn } from '@/shared/lib/utils';
 import { useConfigsStore } from '@/features/configs/store.ts';
 import type { CanvasNode } from '@/features/configs/store.ts';
@@ -84,12 +85,79 @@ export function LinkNode({ id, data, selected }: NodeProps<CanvasNode>) {
   );
 }
 
+function RewriteField({
+  label,
+  value,
+  placeholder,
+  onChange,
+}: {
+  label: string;
+  value?: URLRewrite[];
+  placeholder: string;
+  onChange: (value: URLRewrite[] | undefined) => void;
+}) {
+  const formatted = formatRewrites(value);
+  const [draft, setDraft] = useState(formatted);
+  useEffect(() => { setDraft(formatted); }, [formatted]);
+  const [error, setError] = useState('');
+  const commit = () => {
+    const { rewrites, error: err } = parseRewrites(draft);
+    if (err) {
+      setError(err);
+      return;
+    }
+    setError('');
+    if (formatRewrites(rewrites) !== formatted) onChange(rewrites);
+  };
+  return (
+    <Field label={label} hint="One rule per line: from -> to (leave blank for default)">
+      <Textarea
+        rows={3}
+        spellCheck={false}
+        wrap="off"
+        className="whitespace-pre font-mono"
+        value={draft}
+        placeholder={placeholder}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          setError('');
+        }}
+        onBlur={commit}
+      />
+      {error && <p className="text-[11px] text-red-400">{error}</p>}
+    </Field>
+  );
+}
+
 export function RulesNode({ id, data, selected }: NodeProps<CanvasNode>) {
   const d = data as unknown as RulesData;
   const update = useConfigsStore(s => s.updateData);
   return (
     <Card id={id} selected={selected} icon={<ListFilter />} accent="bg-amber-500/15 text-amber-300" width={340} title={d.name} onTitle={name => update(id, { name })}>
       {field('Rules (Surge format)', <Textarea rows={8} spellCheck={false} wrap="off" className="whitespace-pre" value={d.text} placeholder="RULE-SET,https://…/Google.list,Proxy" onChange={e => update(id, { text: e.target.value })} />)}
+      <Advanced title="Rule-set options (URL rewrites, detour)">
+        <Field label="sing-box download_detour" hint="Outbound tag used to download remote .srs rule sets (optional)">
+          <Input
+            className="font-mono"
+            value={d.downloadDetour ?? ''}
+            placeholder="None (omit)"
+            spellCheck={false}
+            onChange={e => update(id, { downloadDetour: e.target.value.trim() || undefined })}
+          />
+        </Field>
+        <RewriteField
+          label="Clash URL rewrites"
+          value={d.clashRewrites}
+          placeholder={'/Surge/ -> /Clash/\n.list -> .yaml'}
+          onChange={clashRewrites => update(id, { clashRewrites })}
+        />
+        <RewriteField
+          label="sing-box URL rewrites"
+          value={d.singboxRewrites}
+          placeholder={'/Surge/ -> /SingBox/\n.list -> .srs'}
+          onChange={singboxRewrites => update(id, { singboxRewrites })}
+        />
+      </Advanced>
       <Out kind="rules" />
     </Card>
   );

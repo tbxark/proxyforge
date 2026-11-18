@@ -53,14 +53,12 @@ does not validate certificates or external port reachability.
 
 A subscription only contains nodes. A **full client config** (proxy groups, DNS, inbounds, rules) is produced by a **template** plus **wires** on a separate canvas. It is independent of the proxy graph. The web top bar switches between "Proxy nodes" and "Configs". Both data sets live in `~/.config/proxygen/configs.json`, which you can also edit by hand.
 
-This replaces the older approach of substituting placeholders to generate full configs.
-
 - **Templates** (open a config node by double-clicking it on the Configs page; changes save immediately). A template has a body (Go `text/template`) and named **slots**. Reference slots in the body with `{{ .Slots.<name> }}`. Each slot has a type and a **default**:
   - **Text**: a string, e.g. a per-platform Clash header or shared hosts.
-  - **Rules**: a Surge-style rule list. Templates use `.Clash` (`rule-providers` and `rules`), `.Surge`, `.SingboxRules`, and `.SingboxRuleSet`.
+  - **Rules**: a Surge-style rule list. Templates use `.Clash` (`rule-providers` and `rules`), `.Surge`, `.SingboxRules`, and `.SingboxRuleSet`. Under Advanced on a Rules node (or top-level `rules` in `configs.json`), set optional `downloadDetour` and URL rewrites (`clashRewrites`, `singboxRewrites`; by default `/Surge/` paths rewrite to `/Clash/` and `/SingBox/` while preserving query tokens).
   - **Subscription link**: has a format (sing-box, Clash, or Surge). Use `.URL`. For sing-box and Surge links, the Go side fetches the content and exposes `.Names` (node names), `.Outbounds` (sing-box), and `.Lines` / `.Text` (Surge `[Proxy]` lines). Node names can get a prefix and have emoji stripped. Clash links pass only the URL, and the client fetches it.
   - Functions: `json`, `indent n`, `list`, `concat`, `join`. sing-box output is validated as JSON and re-indented. Surge output is checked for duplicate proxy or group names, empty groups, group members that don't exist, and rules that reference missing policies, since Surge rejects all of these.
-- **Configs canvas** (Configs page): add Subscription link, Rules, and Text nodes (name them and fill in content), then add a Config node. Pick a template and an output file name. Each template slot is an input port; connect nodes to them. Connections must match types (text to text slots, rules to rule slots, sing-box links to sing-box slots). **Unconnected slots use the template default.** One Clash template is enough for mac, win, and tproxy: the header is a text slot, and each config connects its own text node.
+- **Configs canvas** (Configs page): add Subscription link, Rules, and Text nodes (name them and fill in content), then add a Config node. Pick a template and an output file name. Each template slot is an input port; connect nodes to them. Connections must match types (text to text slots, rules to rule slots, sing-box links to sing-box slots). **Unconnected slots use the template default.** One Clash template is enough for mac, win, and tproxy: the header is a text slot, and each config connects its own text node. Supports undo/redo (`Cmd/Ctrl+Z`, `Shift+Cmd/Ctrl+Z`), 20px grid snap, node duplication, and right-click context menus.
 - Subscription content is cached in `~/.config/proxygen/cache/`. Web previews use the cache; "Refresh subscription" re-fetches. The CLI re-fetches by default; `--offline` uses only the cache.
 - CLI: `proxygen configs [--only NAME,...] [--out DIR] [--offline] [--stdout]`. The default output is `~/.config/proxygen/out/configs`, changeable in the "Output" tab. If any config fails to render, **no files are written**.
 
@@ -71,8 +69,7 @@ cmd/proxygen/       CLI entry point, one file per command
                     (serve, generate, configs, bundle, backup, deploy, firewall, test, rollback, status, doctor, path)
 cmd/bundle-server/  standalone binary on the server that serves encrypted bundle downloads
 internal/
-  graph/       proxy graph logic (no side effects): model, parsing (with migration from old formats),
-               validation, sing-box and subscription generation
+  graph/       proxy graph logic (no side effects): model, parsing, validation, sing-box and subscription generation
   configs/     full client configs (no dependency on graph): template rendering, rule sets, Surge checks
   convert/     Surge lines and mihomo proxy lists via embedded Sub-Store converter
   deploy/      remote scripts as strings (testable): preflight, upload, check, replace, health check,
@@ -84,7 +81,7 @@ internal/
   server/      HTTP API (/api/state, /api/compile, /api/configs, /api/jobs, ...) and static web serving
   store/       read/write of ~/.config/proxygen (graph.json, configs.json; permissions, revisions)
   backup/      encrypted backups with SSH public keys (age) and restore
-  bundle/      encrypted distribution: packing, AES-256-GCM, token file (key.json), HTTP server
+  bundle/      encrypted distribution: packing, HKDF-SHA256 + AES-256-GCM, token file (key.json), HTTP server
   atomicfile/  atomic file writes
   webui/       go:embed of the built web UI (dist/, output by Vite)
 deploy/bundle/   systemd unit and Caddy snippet for bundle-server
@@ -232,6 +229,7 @@ Members = each **port** of nodes on the connected servers that do not themselves
 | Add a server | Copy a server node, change its name, domain, and ssh alias, then connect proxies to it |
 | View the generated output | Web "Output" tab (the "Write all" button writes every file to one directory; an empty directory means `~/.config/proxygen/out/`, and the browser remembers it), or `proxygen generate` (writes to `~/.config/proxygen/out/`; `--out` picks another directory) |
 | Go live | Web "Deploy", or `proxygen deploy --server SG` (omit `--server` for all) |
+| Sync firewall | Web "Deploy -> Firewall", or `proxygen firewall --server SG` (omit `--server` for all; supports `--dry-run`) |
 | Roll back | Web "Deploy -> Rollback", or `proxygen rollback --server SG` |
 
 ## Deployment
@@ -242,7 +240,7 @@ For each server that has an ssh alias and "Generate server config" on, these ste
 2. **ufw: open new ports first** (see Firewall).
 3. Upload to `<path>.new` -> run `sing-box check` using the same image as the running container -> back up to `<path>.bak` and replace (permissions preserved) -> `docker restart <container>` -> **health check** (running and not restarting again) -> if unhealthy, **automatically roll back**.
 4. **ufw: after health is confirmed, delete ports that are no longer needed** (during rollback, the old ports are still open).
-5. When everything is done, run a connection test over **all nodes** on those servers using the embedded sing-box.
+5. When everything is done, run a connection test over **nodes published to subscriptions** on those servers using the embedded sing-box.
 
 `proxygen deploy` prints the plan and asks for confirmation. `--dry-run` only prints (it also reads ufw's pending changes without modifying anything). Use `--yes` in non-interactive environments. If validation fails, no server is touched.
 
@@ -254,12 +252,12 @@ Defaults: container `sing-box`, config `/etc/sing-box/config.json` (changeable u
 
 The "Deploy" tab in the top bar opens the deploy page in the side panel. **You don't have to deploy all servers at once.**
 
-1. **Each server has its own row and buttons:** "Preview", "Deploy", and "Rollback" (inline icons). Clicking a row only affects that server. Each row shows the `port/protocol` it will open, and clicking the name locates it on the canvas.
-2. To act on several servers, check their boxes; "Preview selected / Deploy selected / Rollback selected" appear below. By default **none are selected**, so other servers are never touched by mistake.
+1. **Each server has its own row and buttons:** "Preview", "Deploy", "Firewall", and "Rollback" (inline icons). Clicking a row only affects that server. Each row shows the `port/protocol` it will open, and clicking the name locates it on the canvas.
+2. To act on several servers, check their boxes; "Preview selected / Deploy selected / Firewall selected / Rollback selected" appear below. By default **none are selected**, so other servers are never touched by mistake.
 3. **Preview (read-only):** reads the current server config and compares it line by line with the config to be deployed (changes expand as a diff: removed lines in red, added in green). It also lists the ufw ports to add or remove. A first deploy notes that no config exists on the server yet. The CLI equivalent is `proxygen deploy --dry-run`.
-4. **Deploy / Rollback** first show a confirmation that states what will happen on which servers (the dialog also offers "Preview changes first"). Then **live progress** shows each server's steps: preflight, opening ports, upload, config check, apply and restart, health check, and port cleanup. Failed steps expand automatically with the reason. The connection test results appear at the end.
+4. **Deploy / Firewall / Rollback** first show a confirmation that states what will happen on which servers (Deploy and Firewall dialogs also offer a dry-run preview first). Then **live progress** shows each server's steps: preflight, opening ports, upload, config check, apply and restart, health check, and port cleanup. Failed steps expand automatically with the reason. The connection test results appear at the end.
 5. **Options** (collapsed by default; summary shown in the title): sync firewall (on by default), prune unmanaged ufw rules (off by default; use with care), test connections after deploy (on by default).
-6. **Starting from the canvas:** the server node's "Deploy this server..." or right-click server -> "Deploy this server...". This opens the panel targeting only that server, with a confirmation.
+6. **Starting from the canvas:** the server node's "Deploy this server..." or right-click server -> "Deploy this server..." / "Sync firewall...". This opens the panel targeting only that server, with a confirmation.
 7. Servers without an ssh alias only generate configs. They are listed under "Generate only, cannot deploy here". If there are errors, the top of the panel explains and offers a one-click jump to "Issues".
 
 - Deploys use the **graph file on disk**, so a deploy can start only after the save completes (the top bar shows "Saved") and the graph has no errors.
@@ -291,7 +289,7 @@ Server nodes, client subscription nodes, and proxy nodes each have an **output d
 
 ## Connection tests
 
-`proxygen test` (or automatically after a deploy) creates an outbound for each node with the embedded sing-box library (no local sing-box install needed). Each node's connection routes only to that node (everything else is rejected, so nothing can "succeed" by connecting directly). It then requests `https://www.gstatic.com/generate_204` through each node. `--node` tests only some nodes, `--url` changes the test URL, and `--timeout` sets the timeout in seconds. If any node fails, the exit code is non-zero.
+`proxygen test` (or automatically after a deploy) creates an outbound for each **subscription-published node** (excluding local `socks`/`mixed` inbounds and proxies with "Publish to subscription" turned off) using the embedded sing-box library (no local sing-box install needed). Each node's connection routes only to that node (everything else is rejected, so nothing can "succeed" by connecting directly). It then requests `https://www.gstatic.com/generate_204` through each node. `--node` tests only some nodes, `--url` changes the test URL, and `--timeout` sets the timeout in seconds. If any node fails, the exit code is non-zero.
 
 Failed nodes report the cause directly (for example `quic: transport closed: connection refused`; for timeouts, whether it stalled at connecting to the node, the TLS handshake, or waiting for a response) and show sing-box's log for that node. `--verbose` (`-v`) shows timing for every node (connect / TLS handshake / first byte) and the logs. The embedded sing-box version is pinned in `go.mod` and registers the protocols a subscription can publish (trojan, hysteria2, anytls, snell, vless, vmess, shadowsocks, tuic), so the probe does not depend on whichever sing-box the server container runs.
 
@@ -312,7 +310,7 @@ All settings are in `~/.config/proxygen/`:
 | File | Contents |
 |---|---|
 | `bundle.json` | `host` (ssh alias of the bundle server), `url` (public address, the start of links), `remotePath` (path on the server, default `/etc/proxygen/bundle.txt`), `afterUpdate` (optional array of shell commands, run in order on this machine after each successful upload). Contains no secrets; can be edited by hand |
-| `key.json` | `AUTH_TOKEN` encrypts the whole text and is the first segment of links. `SPECIFIC_TOKEN` encrypts files per folder prefix (`server/`, `client/`, `proxy/`, `configs/`), passed in links as `?token=`. If the file doesn't exist, tokens are generated randomly from `out/`'s top-level folders (mode 600). Folders without a `SPECIFIC_TOKEN` are protected only by `AUTH_TOKEN`, and a warning is shown |
+| `key.json` | `AUTH_TOKEN` encrypts the whole text and is the first segment of links. `SPECIFIC_TOKEN` encrypts files per folder prefix (`server/`, `client/`, `proxy/`, `configs/`), passed in links as `?token=`. Tokens must be at least 16 characters long (encryption uses HKDF-SHA256 + AES-256-GCM). If the file doesn't exist, tokens are generated randomly from `out/`'s top-level folders (mode 600). Folders without a `SPECIFIC_TOKEN` are protected only by `AUTH_TOKEN`, and a warning is shown |
 | `bundle.txt` | Encrypted text, rewritten on each pack |
 | `out/` | The folder being packed: `server/`, `client/`, and `proxy/` from `generate`, plus `configs/` (full client configs from `configs`) |
 
@@ -332,9 +330,9 @@ proxygen bundle publish        # each time after: generate + render configs + pa
   ]
   ```
   The commands run with `sh -c` in order, and the first failure stops the list. The bundle is already uploaded by then, so the command exits non-zero but the upload is kept. Nothing runs if the upload is refused or fails.
-- Links look like `https://<domain>/<AUTH_TOKEN>/client/clash/<group>.yaml?token=<SPECIFIC_TOKEN>`. Wrong tokens or missing files all get a 302 to the home page. The format and tokens are compatible with the earlier Cloudflare worker.
+- Links look like `https://<domain>/<AUTH_TOKEN>/client/clash/<group>.yaml?token=<SPECIFIC_TOKEN>`. Wrong or missing tokens and unknown paths return `404 Not Found` by default (or `302` if `-redirect` is set).
 
-Server side (install once): cross-compile `./cmd/bundle-server`, install `deploy/bundle/proxygen-bundle.service` (passing `-configs /etc/proxygen/bundle.txt`), and restart it. `bundle-server` listens only on 127.0.0.1 (`-addr`, default `127.0.0.1:8092`), reads `-configs` (default `~/.config/proxygen/bundle.txt`) every `-reload` (default `2s`), and redirects unknown/unauthorized requests to `-redirect`; Caddy provides HTTPS (see `deploy/bundle/`). To update content, run `proxygen bundle publish`.
+Server side (install once): cross-compile `./cmd/bundle-server` to `/usr/local/bin/bundle-server`, install `deploy/bundle/proxygen-bundle.service` (passing `-configs /etc/proxygen/bundle.txt`), and restart it. `bundle-server` listens only on 127.0.0.1 (`-addr`, default `127.0.0.1:8092`), reads `-configs` (default `~/.config/proxygen/bundle.txt`) every `-reload` (default `2s`), and returns `404 Not Found` for unknown or unauthorized requests unless `-redirect` is passed; Caddy provides HTTPS (see `deploy/bundle/`). To update content, run `proxygen bundle publish`.
 
 ## Backup (encrypted with an SSH public key)
 
@@ -354,7 +352,6 @@ proxygen backup restore [--dry-run]   # new machine or after a disaster: open wi
 ## Snell
 
 **Snell v6 is provided by sing-box itself** (the `snell` inbound in sing-box >= 1.14.0: `version: 6`, `psk`, `mode`). No separate `snell-server` container is needed. Configure snell nodes like any other: port range, and a PSK (12-255 bytes). The optional `mode` (`default`, `unshaped`, or `unsafe-raw`) goes under Advanced -> inbound fields and propagates to server inbounds, relay member outbounds, client subscriptions, and connection probes.
-When migrating a server, **first stop and remove the old `snell-server` container** (it holds the same port), then run `proxygen deploy`. Otherwise sing-box fails to bind the port and the health check rolls the deploy back automatically.
 Snell nodes appear in sing-box and Surge subscriptions, not in Clash (mihomo rejects snell v6).
 Leftover `engine`, `snellContainer`, and `snellPath` fields in old graph files are no longer used and are ignored.
 
@@ -365,12 +362,13 @@ Leftover `engine`, `snellContainer`, and `snellPath` fields in old graph files a
 - If the file becomes invalid JSON, the web UI pauses saving and warns you, and **does not overwrite your file**. Saving resumes automatically once the file is fixed.
 - If the backend is not running, the web UI shows "Cannot connect to the proxygen backend" and reconnects automatically. The graph is not kept in the browser. The only thing stored in localStorage is the last directory typed into "write everything".
 - `position` in the graph file is canvas coordinates; you can ignore it when editing by hand.
-- The old `data/graph.json` (the TypeScript version's location) is not read automatically. Copy it to `~/.config/proxygen/graph.json`; the format is identical.
 
 ## Notes
 
 - Exit groups have one member per port, so with many ports the sing-box outbound list grows large. Use "Member protocol" to filter.
 - New servers verify certificates by default, both in the UI and when a graph omits `skipVerify`. Supply a trusted certificate matching the server domain. A self-signed certificate must be trusted by each client, or set `skipVerify` to true.
+- Hysteria2 defaults to `100` Mbps (`up_mbps: 100`, `down_mbps: 100`) across server inbounds, relay member outbounds, and client outputs. Set `Up (Mbps)` / `Down (Mbps)` on the proxy node (or `up_mbps` / `down_mbps` under Advanced -> inbound fields) to customize, or set both to `0` to disable bandwidth caps and use BBR.
+- Surge client lines default to `ip-version=v4-only` and `block-quic=on`. Both can be changed per proxy node under Advanced (`ipVersion` / `blockQuic`), or set to `none` to omit them.
 - Passwords are stored in plain text in the graph file.
 
 ## Security

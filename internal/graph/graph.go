@@ -3,9 +3,11 @@
 package graph
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/tbxark/proxy/internal/jsonobj"
@@ -46,6 +48,13 @@ type ProxyData struct {
 	UUID string `json:"uuid,omitempty"`
 	// Method is the cipher of shadowsocks, e.g. `2022-blake3-aes-128-gcm`.
 	Method string `json:"method,omitempty"`
+	// UpMbps and DownMbps are Hysteria2's Brutal bandwidth in Mbps; nil defaults to DefaultHysteriaMbps (100), and 0 disables Brutal (uses BBR).
+	UpMbps   *int `json:"upMbps,omitempty"`
+	DownMbps *int `json:"downMbps,omitempty"`
+	// IPVersion is Surge's per-proxy ip-version; empty defaults to DefaultIPVersion ("v4-only"), and "none" omits it.
+	IPVersion string `json:"ipVersion,omitempty"`
+	// BlockQuic is Surge's per-proxy block-quic; empty defaults to DefaultBlockQuic ("on"), and "none" omits it.
+	BlockQuic string `json:"blockQuic,omitempty"`
 	// Ports: `443`, `989, 1989` or `9000-9005`. One inbound and one client node per port.
 	Ports   string `json:"ports"`
 	Publish bool   `json:"publish"`
@@ -210,41 +219,66 @@ func edgeKey(source, sourceHandle, target, targetHandle string) string {
 	return fmt.Sprintf("%s:%s->%s:%s", source, sourceHandle, target, targetHandle)
 }
 
+func firstNonSpace(data []byte) byte {
+	b := bytes.TrimSpace(data)
+	if len(b) == 0 {
+		return 0
+	}
+	return b[0]
+}
+
 // ParseGraph reads a graph file. It fills defaults, drops fields the model does not have (settings of features that
 // were removed), and fails loudly on anything malformed so a hand-edited file cannot crash the UI.
 func ParseGraph(data []byte) (*Graph, error) {
-	var top any
+	if firstNonSpace(data) != '{' {
+		var syntax any
+		if err := json.Unmarshal(data, &syntax); err != nil {
+			return nil, err
+		}
+		return nil, fmt.Errorf("Graph must be an object")
+	}
+	var top map[string]json.RawMessage
 	if err := json.Unmarshal(data, &top); err != nil {
 		return nil, err
 	}
-	obj, ok := top.(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("Graph must be an object")
+	var ver any
+	if rawVer := top["version"]; len(rawVer) > 0 {
+		if err := json.Unmarshal(rawVer, &ver); err != nil {
+			return nil, err
+		}
 	}
-	if v, _ := obj["version"].(float64); v != 2 {
-		return nil, fmt.Errorf("Unsupported graph version: %s (expected 2)", versionText(obj["version"]))
+	if v, _ := ver.(float64); v != 2 {
+		return nil, fmt.Errorf("Unsupported graph version: %s (expected 2)", versionText(ver))
 	}
-	rawNodes, nodesOK := obj["nodes"].([]any)
-	rawEdges, edgesOK := obj["edges"].([]any)
-	if !nodesOK || !edgesOK {
+	if firstNonSpace(top["nodes"]) != '[' || firstNonSpace(top["edges"]) != '[' {
 		return nil, fmt.Errorf(`"nodes" and "edges" must be arrays`)
 	}
-	// Node data is decoded a second time into typed structs; keep the original bytes of each node.
-	var raw struct {
-		Nodes []json.RawMessage `json:"nodes"`
+	var rawNodes []json.RawMessage
+	if err := json.Unmarshal(top["nodes"], &rawNodes); err != nil {
+		return nil, err
 	}
-	if err := json.Unmarshal(data, &raw); err != nil {
+	var rawEdges []json.RawMessage
+	if err := json.Unmarshal(top["edges"], &rawEdges); err != nil {
 		return nil, err
 	}
 
 	ids := map[string]bool{}
 	nodes := make([]*Node, 0, len(rawNodes))
-	for i, item := range rawNodes {
-		m, ok := item.(map[string]any)
-		if !ok {
+	for i, rawNode := range rawNodes {
+		if firstNonSpace(rawNode) != '{' {
 			return nil, fmt.Errorf("nodes[%d] must be an object", i)
 		}
-		id, _ := m["id"].(string)
+		var env struct {
+			ID       any             `json:"id"`
+			Type     any             `json:"type"`
+			Position json.RawMessage `json:"position"`
+			ParentID any             `json:"parentId"`
+			Data     json.RawMessage `json:"data"`
+		}
+		if err := json.Unmarshal(rawNode, &env); err != nil {
+			return nil, err
+		}
+		id, _ := env.ID.(string)
 		if id == "" {
 			return nil, fmt.Errorf("nodes[%d].id is required", i)
 		}
@@ -252,34 +286,30 @@ func ParseGraph(data []byte) (*Graph, error) {
 			return nil, fmt.Errorf("Duplicate node id %q", id)
 		}
 		ids[id] = true
-		typeName, _ := m["type"].(string)
+		typeName, _ := env.Type.(string)
 		kind := Kind(typeName)
 		if !validKind(kind) {
-			return nil, fmt.Errorf("nodes[%d] (%s): unknown type %q", i, id, fmt.Sprint(m["type"]))
+			return nil, fmt.Errorf("nodes[%d] (%s): unknown type %q", i, id, fmt.Sprint(env.Type))
 		}
 		node := &Node{ID: id, Type: kind, Data: DefaultData(kind)}
-		if pos, ok := m["position"].(map[string]any); ok {
-			x, xok := pos["x"].(float64)
-			y, yok := pos["y"].(float64)
-			if xok && yok {
-				node.Position = Position{x, y}
+		if firstNonSpace(env.Position) == '{' {
+			var pos struct {
+				X *float64 `json:"x"`
+				Y *float64 `json:"y"`
+			}
+			if err := json.Unmarshal(env.Position, &pos); err == nil && pos.X != nil && pos.Y != nil {
+				node.Position = Position{*pos.X, *pos.Y}
 			}
 		}
-		var withData struct {
-			Data json.RawMessage `json:"data"`
-		}
-		if err := json.Unmarshal(raw.Nodes[i], &withData); err != nil {
-			return nil, err
-		}
-		if rawData := strings.TrimSpace(string(withData.Data)); rawData != "" && rawData != "null" {
+		if rawData := bytes.TrimSpace(env.Data); len(rawData) > 0 && !bytes.Equal(rawData, []byte("null")) {
 			if rawData[0] != '{' {
 				return nil, fmt.Errorf("nodes[%d] (%s): data must be a JSON object", i, id)
 			}
-			if err := json.Unmarshal(withData.Data, node.Data); err != nil {
+			if err := json.Unmarshal(rawData, node.Data); err != nil {
 				return nil, fmt.Errorf("nodes[%d] (%s): %v", i, id, err)
 			}
 		}
-		if parent, ok := m["parentId"].(string); ok && kind != KindFrame {
+		if parent, ok := env.ParentID.(string); ok && kind != KindFrame {
 			node.ParentID = parent
 		}
 		nodes = append(nodes, node)
@@ -298,19 +328,31 @@ func ParseGraph(data []byte) (*Graph, error) {
 	}
 
 	edges := make([]Edge, 0, len(rawEdges))
-	for i, item := range rawEdges {
-		m, ok := item.(map[string]any)
-		source, sok := m["source"].(string)
-		target, tok := m["target"].(string)
-		if !ok || !sok || !tok {
+	for i, rawEdge := range rawEdges {
+		if firstNonSpace(rawEdge) != '{' {
+			return nil, fmt.Errorf("edges[%d] needs source and target", i)
+		}
+		var env struct {
+			ID           any `json:"id"`
+			Source       any `json:"source"`
+			Target       any `json:"target"`
+			SourceHandle any `json:"sourceHandle"`
+			TargetHandle any `json:"targetHandle"`
+		}
+		if err := json.Unmarshal(rawEdge, &env); err != nil {
+			return nil, err
+		}
+		source, sok := env.Source.(string)
+		target, tok := env.Target.(string)
+		if !sok || !tok {
 			return nil, fmt.Errorf("edges[%d] needs source and target", i)
 		}
 		if !ids[source] || !ids[target] {
 			return nil, fmt.Errorf("edges[%d] refers to a node that does not exist", i)
 		}
-		sh, _ := m["sourceHandle"].(string)
-		th, _ := m["targetHandle"].(string)
-		id, ok := m["id"].(string)
+		sh, _ := env.SourceHandle.(string)
+		th, _ := env.TargetHandle.(string)
+		id, ok := env.ID.(string)
 		if !ok {
 			id = edgeKey(source, sh, target, th)
 		}
@@ -330,12 +372,7 @@ func versionText(v any) string {
 }
 
 func validKind(kind Kind) bool {
-	for _, k := range allKinds {
-		if k == kind {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(allKinds, kind)
 }
 
 var (

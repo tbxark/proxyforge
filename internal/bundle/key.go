@@ -12,11 +12,30 @@ import (
 	"strings"
 )
 
+// MinTokenLength requires high-entropy bundle tokens (at least 16 chars) because keys are derived with fast HKDF-SHA256.
+const MinTokenLength = 16
+
 // Key is key.json: AUTH_TOKEN encrypts the whole bundle (and is the first URL
 // segment), and each SPECIFIC_TOKEN, keyed by a folder prefix such as "server/", encrypts the files under that folder.
 type Key struct {
 	AuthToken     string            `json:"AUTH_TOKEN"`
 	SpecificToken map[string]string `json:"SPECIFIC_TOKEN"`
+}
+
+// Validate checks that AUTH_TOKEN and every non-empty SPECIFIC_TOKEN meet MinTokenLength.
+func (k Key) Validate() error {
+	if k.AuthToken == "" {
+		return errors.New("AUTH_TOKEN is empty")
+	}
+	if len(k.AuthToken) < MinTokenLength {
+		return fmt.Errorf("AUTH_TOKEN must be at least %d characters (use random tokens, not short passwords)", MinTokenLength)
+	}
+	for prefix, token := range k.SpecificToken {
+		if token != "" && len(token) < MinTokenLength {
+			return fmt.Errorf("SPECIFIC_TOKEN[%q] must be at least %d characters", prefix, MinTokenLength)
+		}
+	}
+	return nil
 }
 
 // ParseKey reads the text of a key file.
@@ -25,8 +44,8 @@ func ParseKey(data []byte) (Key, error) {
 	if err := json.Unmarshal(data, &key); err != nil {
 		return Key{}, err
 	}
-	if key.AuthToken == "" {
-		return Key{}, errors.New("AUTH_TOKEN is empty")
+	if err := key.Validate(); err != nil {
+		return Key{}, err
 	}
 	return key, nil
 }

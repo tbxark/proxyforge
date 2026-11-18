@@ -33,8 +33,22 @@ export interface Template {
   slots: Slot[];
 }
 
+export interface URLRewrite { from: string; to: string }
+
+export interface RulesOptions {
+  downloadDetour?: string;
+  clashRewrites?: URLRewrite[];
+  singboxRewrites?: URLRewrite[];
+}
+
 export interface LinkData { name: string; url: string; format: TemplateFormat; prefix: string; stripEmoji: boolean }
-export interface RulesData { name: string; text: string }
+export interface RulesData {
+  name: string;
+  text: string;
+  downloadDetour?: string;
+  clashRewrites?: URLRewrite[];
+  singboxRewrites?: URLRewrite[];
+}
 export interface TextData { name: string; text: string }
 export interface ConfigData { name: string; template: string; out: string }
 
@@ -64,6 +78,7 @@ export interface ConfigSet {
   version: number;
   /** Where the configs are written; empty means `out/configs` in the config directory. */
   dir: string;
+  rules?: RulesOptions;
   templates: Template[];
   nodes: FileNode[];
   edges: FileEdge[];
@@ -124,4 +139,23 @@ export function slotNameError(name: string, slots: Slot[], current: string): str
   if (!SLOT_NAME.test(name)) return 'Use letters, digits and _, not starting with a digit (it is used as .Slots.name)';
   if (name !== current && slots.some(s => s.name === name)) return `Another slot is already called "${name}"`;
   return '';
+}
+
+export function formatRewrites(rules?: URLRewrite[]): string {
+  return (rules ?? []).map(r => `${r.from} -> ${r.to}`).join('\n');
+}
+
+export function parseRewrites(text: string): { rewrites?: URLRewrite[]; error?: string } {
+  const out: URLRewrite[] = [];
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const arrow = line.indexOf('->');
+    if (arrow < 0) return { error: 'Use "from -> to" on each line' };
+    const from = line.slice(0, arrow).trim();
+    const to = line.slice(arrow + 2).trim();
+    if (!from) return { error: 'Pattern before "->" cannot be empty' };
+    out.push({ from, to });
+  }
+  return { rewrites: out.length > 0 ? out : undefined };
 }

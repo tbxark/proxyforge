@@ -1,5 +1,5 @@
 import { useReactFlow } from '@xyflow/react';
-import { AlertTriangle, CheckCircle2, ChevronRight, Circle, FileDiff, Loader2, MinusCircle, Rocket, Undo2, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronRight, Circle, FileDiff, Loader2, MinusCircle, Rocket, Shield, Undo2, XCircle } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
@@ -106,7 +106,7 @@ function Option({ label, hint, checked, onChange, warn }: { label: string; hint?
   );
 }
 
-type Action = 'deploy' | 'rollback';
+type Action = 'deploy' | 'rollback' | 'firewall';
 
 export function DeployPanel({ canDeploy, reason }: { canDeploy: boolean; reason: string }) {
   const result = useResultStore(s => s.result);
@@ -149,10 +149,10 @@ export function DeployPanel({ canDeploy, reason }: { canDeploy: boolean; reason:
   }, [request]);
 
   const options = { firewall, pruneUnmanaged: prune, test };
-  const run = (action: Action | 'plan', servers: string[]) => {
+  const run = (action: Action | 'plan', servers: string[], extra?: { dryRun?: boolean }) => {
     setPending(null);
     setNotice('');
-    void start(action, { ...options, servers });
+    void start(action, { ...options, ...extra, servers });
   };
   const toggle = (name: string) => setChecked(current => (current.includes(name) ? current.filter(n => n !== name) : [...current, name]));
   const focus = (name: string) => {
@@ -205,6 +205,7 @@ export function DeployPanel({ canDeploy, reason }: { canDeploy: boolean; reason:
                 <div className="flex flex-wrap items-center gap-1.5 pl-6">
                   <Button size="xs" variant="ghost" disabled={busy} onClick={() => run('plan', [d.server])} title="Read-only: compare with the config on the server and see which ufw ports would be added or removed"><FileDiff />Preview</Button>
                   <Button size="xs" variant="outline" disabled={busy} onClick={() => setPending({ kind: 'deploy', servers: [d.server] })}><Rocket />Deploy</Button>
+                  <Button size="xs" variant="ghost" disabled={busy} onClick={() => setPending({ kind: 'firewall', servers: [d.server] })} title="Sync only ufw ports without touching sing-box or restarting containers"><Shield />Firewall</Button>
                   <Button size="xs" variant="ghost" disabled={busy} onClick={() => setPending({ kind: 'rollback', servers: [d.server] })} title="Restore the previous config on this server"><Undo2 />Rollback</Button>
                 </div>
               </li>
@@ -222,6 +223,7 @@ export function DeployPanel({ canDeploy, reason }: { canDeploy: boolean; reason:
             <span className="flex-1" />
             <Button size="xs" variant="ghost" disabled={busy} onClick={() => run('plan', selected)}><FileDiff />Preview selected</Button>
             <Button size="xs" disabled={busy} onClick={() => setPending({ kind: 'deploy', servers: selected })}><Rocket />Deploy selected</Button>
+            <Button size="xs" variant="ghost" disabled={busy} onClick={() => setPending({ kind: 'firewall', servers: selected })}><Shield />Firewall selected</Button>
             <Button size="xs" variant="ghost" disabled={busy} onClick={() => setPending({ kind: 'rollback', servers: selected })}><Undo2 />Rollback selected</Button>
           </div>
         )}
@@ -231,13 +233,26 @@ export function DeployPanel({ canDeploy, reason }: { canDeploy: boolean; reason:
         <div className="flex flex-col gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 animate-in fade-in-0 zoom-in-95 duration-150 ease-out">
           <p className="flex items-start gap-2 text-xs leading-relaxed text-amber-100">
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-300" />
-            {pending.kind === 'deploy'
-              ? <span>This will overwrite the sing-box config on <b>{pending.servers.join(', ')}</b> and <b>restart the container</b>{firewall ? ', syncing ufw rules' : ''}. An unhealthy new config rolls back automatically. Other servers are not affected.</span>
-              : <span>This will restore the previous config (<code>.bak</code>) on <b>{pending.servers.join(', ')}</b> and restart the container. Other servers are not affected.</span>}
+            {pending.kind === 'deploy' && (
+              <span>This will overwrite the sing-box config on <b>{pending.servers.join(', ')}</b> and <b>restart the container</b>{firewall ? ', syncing ufw rules' : ''}. An unhealthy new config rolls back automatically. Other servers are not affected.</span>
+            )}
+            {pending.kind === 'firewall' && (
+              <span>This will sync ufw rules on <b>{pending.servers.join(', ')}</b> to match the graph ports{prune ? ' (including pruning unmanaged single-port rules)' : ''}. Containers will not be restarted, and 22/80/443 are untouched.</span>
+            )}
+            {pending.kind === 'rollback' && (
+              <span>This will restore the previous config (<code>.bak</code>) on <b>{pending.servers.join(', ')}</b> and restart the container. Other servers are not affected.</span>
+            )}
           </p>
-          <div className="flex gap-2">
-            <Button variant="destructive" size="sm" disabled={busy} onClick={() => run(pending.kind, pending.servers)}>{pending.kind === 'deploy' ? `Confirm deploy (${pending.servers.length})` : `Confirm rollback (${pending.servers.length})`}</Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant={pending.kind === 'firewall' ? 'default' : 'destructive'} size="sm" disabled={busy} onClick={() => run(pending.kind, pending.servers)}>
+              {pending.kind === 'deploy'
+                ? `Confirm deploy (${pending.servers.length})`
+                : pending.kind === 'firewall'
+                  ? `Confirm firewall sync (${pending.servers.length})`
+                  : `Confirm rollback (${pending.servers.length})`}
+            </Button>
             {pending.kind === 'deploy' && <Button variant="outline" size="sm" disabled={busy} onClick={() => run('plan', pending.servers)}>Preview changes first</Button>}
+            {pending.kind === 'firewall' && <Button variant="outline" size="sm" disabled={busy} onClick={() => run('firewall', pending.servers, { dryRun: true })}>Preview firewall first</Button>}
             <Button variant="ghost" size="sm" onClick={() => setPending(null)}>Cancel</Button>
           </div>
         </div>

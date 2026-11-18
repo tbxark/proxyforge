@@ -15,17 +15,22 @@ import (
 
 // renderConfigs renders the configs of the canvas and writes them. Links are fetched again unless --offline.
 func renderConfigs(ctx context.Context, configsPath, cacheDir string, o *options) error {
+	_, err := renderConfigsWritten(ctx, configsPath, cacheDir, o)
+	return err
+}
+
+func renderConfigsWritten(ctx context.Context, configsPath, cacheDir string, o *options) ([]string, error) {
 	set, err := store.ReadConfigs(configsPath)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	only := splitList(o.only)
 	if len(set.Nodes) == 0 {
-		return fmt.Errorf("no configs in %s (draw them in the web UI: Configs)", configsPath)
+		return nil, fmt.Errorf("no configs in %s (draw them in the web UI: Configs)", configsPath)
 	}
 	plan := configs.PlanConfigs(set, only)
 	if len(only) > 0 && len(plan.Rendered()) == 0 {
-		return fmt.Errorf("no config named %s in %s", strings.Join(only, ", "), configsPath)
+		return nil, fmt.Errorf("no config named %s in %s", strings.Join(only, ", "), configsPath)
 	}
 	mode := ops.FetchRefresh
 	if o.offline {
@@ -38,25 +43,32 @@ func renderConfigs(ctx context.Context, configsPath, cacheDir string, o *options
 	}
 	if result.HasErrors() {
 		if o.stdout {
-			return errors.New("some configs have problems; nothing was printed")
+			return nil, errors.New("some configs have problems; nothing was printed")
 		}
-		return errors.New("some configs have problems; nothing was written")
+		return nil, errors.New("some configs have problems; nothing was written")
 	}
 	if o.stdout {
 		for _, out := range result.Outputs {
 			fmt.Printf("# ---- %s (%s)\n%s", out.Name, out.Path, out.Content)
 		}
-		return nil
+		return nil, nil
 	}
 	dir := o.out
 	if dir == "" {
 		if dir, err = store.ConfigsDir(set, filepath.Dir(configsPath)); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	written, err := store.WriteConfigOutputs(result.Outputs, dir)
 	for _, path := range written {
 		fmt.Println("wrote", path)
 	}
-	return err
+	if err != nil {
+		return nil, err
+	}
+	paths := make([]string, len(result.Outputs))
+	for i, out := range result.Outputs {
+		paths[i] = out.Path
+	}
+	return paths, nil
 }

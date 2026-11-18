@@ -11,15 +11,15 @@
     },
     {
       "path": "client/sing-box/main.json",
-      "content": "{\n  \"outbounds\": [\n    {\n      \"tag\": \"HK-AnyTLS-8500\",\n      \"type\": \"anytls\",\n      \"server\": \"hk.example.com\",\n      \"server_port\": 8500,\n      \"password\": \"change-me\",\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"hk.example.com\",\n        \"insecure\": false\n      }\n    },\n    {\n      \"tag\": \"HK-Hysteria2-8600\",\n      \"type\": \"hysteria2\",\n      \"server\": \"hk.example.com\",\n      \"server_port\": 8600,\n      \"password\": \"change-me-too\",\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"hk.example.com\",\n        \"insecure\": false\n      }\n    },\n    {\n      \"tag\": \"HK-Trojan-8400\",\n      \"type\": \"trojan\",\n      \"server\": \"hk.example.com\",\n      \"server_port\": 8400,\n      \"password\": \"change-me\",\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"hk.example.com\",\n        \"insecure\": false\n      },\n      \"tcp_fast_open\": true\n    },\n    {\n      \"tag\": \"HK-Trojan-9400\",\n      \"type\": \"trojan\",\n      \"server\": \"hk.example.com\",\n      \"server_port\": 9400,\n      \"password\": \"change-me\",\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"hk.example.com\",\n        \"insecure\": false\n      },\n      \"tcp_fast_open\": true\n    },\n    {\n      \"tag\": \"SG-AnyTLS-8500\",\n      \"type\": \"anytls\",\n      \"server\": \"8500.sg.example.com\",\n      \"server_port\": 8500,\n      \"password\": \"change-me\",\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"8500.sg.example.com\",\n        \"insecure\": false\n      }\n    },\n    {\n      \"tag\": \"SG-Hysteria2-8600\",\n      \"type\": \"hysteria2\",\n      \"server\": \"8600.sg.example.com\",\n      \"server_port\": 8600,\n      \"password\": \"change-me-too\",\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"8600.sg.example.com\",\n        \"insecure\": false\n      }\n    },\n    {\n      \"tag\": \"SG-Trojan-8400\",\n      \"type\": \"trojan\",\n      \"server\": \"8400.sg.example.com\",\n      \"server_port\": 8400,\n      \"password\": \"change-me\",\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"8400.sg.example.com\",\n        \"insecure\": false\n      },\n      \"tcp_fast_open\": true\n    },\n    {\n      \"tag\": \"SG-Trojan-9400\",\n      \"type\": \"trojan\",\n      \"server\": \"9400.sg.example.com\",\n      \"server_port\": 9400,\n      \"password\": \"change-me\",\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"9400.sg.example.com\",\n        \"insecure\": false\n      },\n      \"tcp_fast_open\": true\n    }\n  ]\n}\n"
+      "content": "{\n  \"outbounds\": [\n    {\n      \"tag\": \"HK-AnyTLS-8500\",\n      \"type\": \"anytls\",\n      \"server\": \"hk.example.com\",\n      \"server_port\": 8500,\n      \"password\": \"change-me\",\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"hk.example.com\",\n        \"insecure\": false\n      }\n    },\n    {\n      \"tag\": \"HK-Hysteria2-8600\",\n      \"type\": \"hysteria2\",\n      \"server\": \"hk.example.com\",\n      \"server_port\": 8600,\n      \"password\": \"change-me-too\",\n      \"up_mbps\": 100,\n      \"down_mbps\": 100,\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"hk.example.com\",\n        \"insecure\": false\n      }\n    },\n    {\n      \"tag\": \"HK-Trojan-8400\",\n      \"type\": \"trojan\",\n      \"server\": \"hk.example.com\",\n      \"server_port\": 8400,\n      \"password\": \"change-me\",\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"hk.example.com\",\n        \"insecure\": false\n      },\n      \"tcp_fast_open\": true\n    },\n    {\n      \"tag\": \"HK-Trojan-9400\",\n      \"type\": \"trojan\",\n      \"server\": \"hk.example.com\",\n      \"server_port\": 9400,\n      \"password\": \"change-me\",\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"hk.example.com\",\n        \"insecure\": false\n      },\n      \"tcp_fast_open\": true\n    },\n    {\n      \"tag\": \"SG-AnyTLS-8500\",\n      \"type\": \"anytls\",\n      \"server\": \"8500.sg.example.com\",\n      \"server_port\": 8500,\n      \"password\": \"change-me\",\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"8500.sg.example.com\",\n        \"insecure\": false\n      }\n    },\n    {\n      \"tag\": \"SG-Hysteria2-8600\",\n      \"type\": \"hysteria2\",\n      \"server\": \"8600.sg.example.com\",\n      \"server_port\": 8600,\n      \"password\": \"change-me-too\",\n      \"up_mbps\": 100,\n      \"down_mbps\": 100,\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"8600.sg.example.com\",\n        \"insecure\": false\n      }\n    },\n    {\n      \"tag\": \"SG-Trojan-8400\",\n      \"type\": \"trojan\",\n      \"server\": \"8400.sg.example.com\",\n      \"server_port\": 8400,\n      \"password\": \"change-me\",\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"8400.sg.example.com\",\n        \"insecure\": false\n      },\n      \"tcp_fast_open\": true\n    },\n    {\n      \"tag\": \"SG-Trojan-9400\",\n      \"type\": \"trojan\",\n      \"server\": \"9400.sg.example.com\",\n      \"server_port\": 9400,\n      \"password\": \"change-me\",\n      \"tls\": {\n        \"enabled\": true,\n        \"server_name\": \"9400.sg.example.com\",\n        \"insecure\": false\n      },\n      \"tcp_fast_open\": true\n    }\n  ]\n}\n"
     },
     {
       "path": "client/clash/main.yaml",
-      "content": "proxies:\n  - {\"name\":\"HK-AnyTLS-8500\",\"type\":\"anytls\",\"server\":\"hk.example.com\",\"port\":8500,\"password\":\"change-me\",\"sni\":\"hk.example.com\",\"skip-cert-verify\":false,\"udp\":true,\"tfo\":true}\n  - {\"name\":\"HK-Hysteria2-8600\",\"type\":\"hysteria2\",\"server\":\"hk.example.com\",\"port\":8600,\"password\":\"change-me-too\",\"sni\":\"hk.example.com\",\"skip-cert-verify\":false}\n  - {\"name\":\"HK-Trojan-8400\",\"type\":\"trojan\",\"server\":\"hk.example.com\",\"port\":8400,\"password\":\"change-me\",\"sni\":\"hk.example.com\",\"skip-cert-verify\":false,\"udp\":true,\"tfo\":true}\n  - {\"name\":\"HK-Trojan-9400\",\"type\":\"trojan\",\"server\":\"hk.example.com\",\"port\":9400,\"password\":\"change-me\",\"sni\":\"hk.example.com\",\"skip-cert-verify\":false,\"udp\":true,\"tfo\":true}\n  - {\"name\":\"SG-AnyTLS-8500\",\"type\":\"anytls\",\"server\":\"8500.sg.example.com\",\"port\":8500,\"password\":\"change-me\",\"sni\":\"8500.sg.example.com\",\"skip-cert-verify\":false,\"udp\":true,\"tfo\":true}\n  - {\"name\":\"SG-Hysteria2-8600\",\"type\":\"hysteria2\",\"server\":\"8600.sg.example.com\",\"port\":8600,\"password\":\"change-me-too\",\"sni\":\"8600.sg.example.com\",\"skip-cert-verify\":false}\n  - {\"name\":\"SG-Trojan-8400\",\"type\":\"trojan\",\"server\":\"8400.sg.example.com\",\"port\":8400,\"password\":\"change-me\",\"sni\":\"8400.sg.example.com\",\"skip-cert-verify\":false,\"udp\":true,\"tfo\":true}\n  - {\"name\":\"SG-Trojan-9400\",\"type\":\"trojan\",\"server\":\"9400.sg.example.com\",\"port\":9400,\"password\":\"change-me\",\"sni\":\"9400.sg.example.com\",\"skip-cert-verify\":false,\"udp\":true,\"tfo\":true}\n"
+      "content": "proxies:\n  - {\"name\":\"HK-AnyTLS-8500\",\"type\":\"anytls\",\"server\":\"hk.example.com\",\"port\":8500,\"password\":\"change-me\",\"sni\":\"hk.example.com\",\"skip-cert-verify\":false,\"udp\":true,\"tfo\":true}\n  - {\"name\":\"HK-Hysteria2-8600\",\"type\":\"hysteria2\",\"server\":\"hk.example.com\",\"port\":8600,\"password\":\"change-me-too\",\"sni\":\"hk.example.com\",\"skip-cert-verify\":false,\"up\":100,\"down\":100}\n  - {\"name\":\"HK-Trojan-8400\",\"type\":\"trojan\",\"server\":\"hk.example.com\",\"port\":8400,\"password\":\"change-me\",\"sni\":\"hk.example.com\",\"skip-cert-verify\":false,\"udp\":true,\"tfo\":true}\n  - {\"name\":\"HK-Trojan-9400\",\"type\":\"trojan\",\"server\":\"hk.example.com\",\"port\":9400,\"password\":\"change-me\",\"sni\":\"hk.example.com\",\"skip-cert-verify\":false,\"udp\":true,\"tfo\":true}\n  - {\"name\":\"SG-AnyTLS-8500\",\"type\":\"anytls\",\"server\":\"8500.sg.example.com\",\"port\":8500,\"password\":\"change-me\",\"sni\":\"8500.sg.example.com\",\"skip-cert-verify\":false,\"udp\":true,\"tfo\":true}\n  - {\"name\":\"SG-Hysteria2-8600\",\"type\":\"hysteria2\",\"server\":\"8600.sg.example.com\",\"port\":8600,\"password\":\"change-me-too\",\"sni\":\"8600.sg.example.com\",\"skip-cert-verify\":false,\"up\":100,\"down\":100}\n  - {\"name\":\"SG-Trojan-8400\",\"type\":\"trojan\",\"server\":\"8400.sg.example.com\",\"port\":8400,\"password\":\"change-me\",\"sni\":\"8400.sg.example.com\",\"skip-cert-verify\":false,\"udp\":true,\"tfo\":true}\n  - {\"name\":\"SG-Trojan-9400\",\"type\":\"trojan\",\"server\":\"9400.sg.example.com\",\"port\":9400,\"password\":\"change-me\",\"sni\":\"9400.sg.example.com\",\"skip-cert-verify\":false,\"udp\":true,\"tfo\":true}\n"
     },
     {
       "path": "client/surge/main.conf",
-      "content": "[Proxy]\nHK-AnyTLS-8500=anytls,hk.example.com,8500,password=\"change-me\",ip-version=v4-only,sni=\"hk.example.com\",skip-cert-verify=false,tfo=true,block-quic=on\nHK-Hysteria2-8600=hysteria2,hk.example.com,8600,password=\"change-me-too\",sni=\"hk.example.com\",skip-cert-verify=false,block-quic=on\nHK-Trojan-8400=trojan,hk.example.com,8400,password=\"change-me\",ip-version=v4-only,sni=\"hk.example.com\",skip-cert-verify=false,tfo=true,block-quic=on,udp-relay=true\nHK-Trojan-9400=trojan,hk.example.com,9400,password=\"change-me\",ip-version=v4-only,sni=\"hk.example.com\",skip-cert-verify=false,tfo=true,block-quic=on,udp-relay=true\nSG-AnyTLS-8500=anytls,8500.sg.example.com,8500,password=\"change-me\",ip-version=v4-only,sni=\"8500.sg.example.com\",skip-cert-verify=false,tfo=true,block-quic=on\nSG-Hysteria2-8600=hysteria2,8600.sg.example.com,8600,password=\"change-me-too\",sni=\"8600.sg.example.com\",skip-cert-verify=false,block-quic=on\nSG-Trojan-8400=trojan,8400.sg.example.com,8400,password=\"change-me\",ip-version=v4-only,sni=\"8400.sg.example.com\",skip-cert-verify=false,tfo=true,block-quic=on,udp-relay=true\nSG-Trojan-9400=trojan,9400.sg.example.com,9400,password=\"change-me\",ip-version=v4-only,sni=\"9400.sg.example.com\",skip-cert-verify=false,tfo=true,block-quic=on,udp-relay=true\n"
+      "content": "[Proxy]\nHK-AnyTLS-8500=anytls,hk.example.com,8500,password=\"change-me\",ip-version=v4-only,sni=\"hk.example.com\",skip-cert-verify=false,tfo=true,block-quic=on\nHK-Hysteria2-8600=hysteria2,hk.example.com,8600,password=\"change-me-too\",ip-version=v4-only,sni=\"hk.example.com\",skip-cert-verify=false,block-quic=on,download-bandwidth=100\nHK-Trojan-8400=trojan,hk.example.com,8400,password=\"change-me\",ip-version=v4-only,sni=\"hk.example.com\",skip-cert-verify=false,tfo=true,block-quic=on,udp-relay=true\nHK-Trojan-9400=trojan,hk.example.com,9400,password=\"change-me\",ip-version=v4-only,sni=\"hk.example.com\",skip-cert-verify=false,tfo=true,block-quic=on,udp-relay=true\nSG-AnyTLS-8500=anytls,8500.sg.example.com,8500,password=\"change-me\",ip-version=v4-only,sni=\"8500.sg.example.com\",skip-cert-verify=false,tfo=true,block-quic=on\nSG-Hysteria2-8600=hysteria2,8600.sg.example.com,8600,password=\"change-me-too\",ip-version=v4-only,sni=\"8600.sg.example.com\",skip-cert-verify=false,block-quic=on,download-bandwidth=100\nSG-Trojan-8400=trojan,8400.sg.example.com,8400,password=\"change-me\",ip-version=v4-only,sni=\"8400.sg.example.com\",skip-cert-verify=false,tfo=true,block-quic=on,udp-relay=true\nSG-Trojan-9400=trojan,9400.sg.example.com,9400,password=\"change-me\",ip-version=v4-only,sni=\"9400.sg.example.com\",skip-cert-verify=false,tfo=true,block-quic=on,udp-relay=true\n"
     }
   ],
   "nodes": [
@@ -34,7 +34,9 @@
       "username": "user",
       "password": "change-me",
       "skipVerify": false,
-      "tfo": true
+      "tfo": true,
+      "ipVersion": "v4-only",
+      "blockQuic": "on"
     },
     {
       "name": "HK-Hysteria2-8600",
@@ -47,7 +49,11 @@
       "username": "",
       "password": "change-me-too",
       "skipVerify": false,
-      "tfo": false
+      "tfo": false,
+      "upMbps": 100,
+      "downMbps": 100,
+      "ipVersion": "v4-only",
+      "blockQuic": "on"
     },
     {
       "name": "HK-Trojan-8400",
@@ -60,7 +66,9 @@
       "username": "user",
       "password": "change-me",
       "skipVerify": false,
-      "tfo": true
+      "tfo": true,
+      "ipVersion": "v4-only",
+      "blockQuic": "on"
     },
     {
       "name": "HK-Trojan-9400",
@@ -73,7 +81,9 @@
       "username": "user",
       "password": "change-me",
       "skipVerify": false,
-      "tfo": true
+      "tfo": true,
+      "ipVersion": "v4-only",
+      "blockQuic": "on"
     },
     {
       "name": "SG-AnyTLS-8500",
@@ -86,7 +96,9 @@
       "username": "user",
       "password": "change-me",
       "skipVerify": false,
-      "tfo": true
+      "tfo": true,
+      "ipVersion": "v4-only",
+      "blockQuic": "on"
     },
     {
       "name": "SG-Hysteria2-8600",
@@ -99,7 +111,11 @@
       "username": "",
       "password": "change-me-too",
       "skipVerify": false,
-      "tfo": false
+      "tfo": false,
+      "upMbps": 100,
+      "downMbps": 100,
+      "ipVersion": "v4-only",
+      "blockQuic": "on"
     },
     {
       "name": "SG-Trojan-8400",
@@ -112,7 +128,9 @@
       "username": "user",
       "password": "change-me",
       "skipVerify": false,
-      "tfo": true
+      "tfo": true,
+      "ipVersion": "v4-only",
+      "blockQuic": "on"
     },
     {
       "name": "SG-Trojan-9400",
@@ -125,7 +143,9 @@
       "username": "user",
       "password": "change-me",
       "skipVerify": false,
-      "tfo": true
+      "tfo": true,
+      "ipVersion": "v4-only",
+      "blockQuic": "on"
     }
   ],
   "deployments": [

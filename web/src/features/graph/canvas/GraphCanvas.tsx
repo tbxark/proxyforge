@@ -6,11 +6,11 @@ import type { NodeKind } from '@/features/graph/model/index.ts';
 import { useGraphStore } from '@/features/graph/store/graph.ts';
 import { motionMs } from '@/shared/lib/motion';
 import { useUiStore } from '@/features/graph/store/ui.ts';
-import { ContextMenu } from './ContextMenu.tsx';
-import type { MenuState } from './ContextMenu.tsx';
+import { ContextMenu } from '@/shared/ui/context-menu.tsx';
+import type { MenuState } from '@/shared/ui/context-menu.tsx';
 import { edgeMenu, nodeMenu, paneMenu } from './menus.tsx';
 
-export function GraphCanvas({ loadId }: { loadId: number }) {
+export function GraphCanvas({ loadId, active = true }: { loadId: number; active?: boolean }) {
   const { nodes, edges, onNodesChange, onEdgesChange, onConnect, isValidConnection, snap, beforeDelete } = useGraphStore();
   const { setViewport, getNodes, screenToFlowPosition, fitView } = useReactFlow();
   const [menu, setMenu] = useState<MenuState | null>(null);
@@ -34,8 +34,8 @@ export function GraphCanvas({ loadId }: { loadId: number }) {
   // Shift+F10 (or the Menu key) opens the same node menu from the keyboard, at the selected node.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (!active) return; // the hidden page must not answer
       if (!(event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) return;
-      if (window.location.hash && !/^#\/?$/.test(window.location.hash)) return; // the hidden page must not answer
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
       const selected = useGraphStore.getState().nodes.filter(n => n.selected);
@@ -48,7 +48,7 @@ export function GraphCanvas({ loadId }: { loadId: number }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [active]);
 
   return (
     <>

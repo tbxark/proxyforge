@@ -14,7 +14,7 @@ import (
 func newDeployFixture(t *testing.T) (*fakeHost, deploy.DeployTarget, DeployOptions, *[]string) {
 	h := newFakeHost(t)
 	var logs []string
-	o := DeployOptions{ObserveSeconds: 0.2, Report: func(step string, status StepStatus, detail, target string) {
+	o := DeployOptions{ObserveSeconds: 0.01, Report: func(step string, status StepStatus, detail, target string) {
 		logs = append(logs, step+":"+string(status))
 	}}
 	target := deploy.DeployTarget{Label: "sing-box", RemotePath: h.config, Container: "sing-box", Content: "NEW", Check: true, Version: "sing-box version"}
@@ -49,7 +49,7 @@ func TestDeployUploadsChecksBacksUpSwapsAndRestarts(t *testing.T) {
 func TestDeployReportsTheRunningVersion(t *testing.T) {
 	h, target, _, _ := newDeployFixture(t)
 	var versions []string
-	o := DeployOptions{ObserveSeconds: 0.2, Report: func(step string, status StepStatus, detail, _ string) {
+	o := DeployOptions{ObserveSeconds: 0.01, Report: func(step string, status StepStatus, detail, _ string) {
 		if step == "version" && status == StepOK {
 			versions = append(versions, detail)
 		}

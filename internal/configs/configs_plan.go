@@ -48,6 +48,7 @@ type job struct {
 	node  *ConfigNode // nil when a template is rendered on its own, with defaults only
 	data  *ConfigData
 	tpl   *Template
+	rules *RulesOptions
 	wired map[string]*ConfigNode // slot name -> the node feeding it
 	out   string
 	// problems are why the job cannot be rendered.
@@ -95,7 +96,7 @@ func PlanConfigs(set *ConfigSet, only []string) *ConfigPlan {
 	selected := map[string]*job{}
 	for _, n := range set.Nodes {
 		if d, ok := n.Data.(*ConfigData); ok {
-			j := &job{node: n, data: d, tpl: templates[d.Template], wired: map[string]*ConfigNode{}}
+			j := &job{node: n, data: d, tpl: templates[d.Template], rules: set.Rules, wired: map[string]*ConfigNode{}}
 			jobs[n.ID] = j
 			if len(only) == 0 || slices.Contains(only, d.Name) || slices.Contains(only, n.ID) {
 				selected[n.ID] = j
@@ -194,7 +195,7 @@ func PlanTemplate(set *ConfigSet, name string) *ConfigPlan {
 	plan := &ConfigPlan{Issues: []issue.Issue{}}
 	for _, t := range set.Templates {
 		if t.Name == name {
-			plan.jobs = append(plan.jobs, &job{tpl: t, wired: map[string]*ConfigNode{}, out: "preview"})
+			plan.jobs = append(plan.jobs, &job{tpl: t, rules: set.Rules, wired: map[string]*ConfigNode{}, out: "preview"})
 			plan.collectURLs()
 			return plan
 		}
@@ -263,11 +264,25 @@ func (j *job) slotValue(s Slot, fetched map[string]Fetched) (any, error) {
 		}
 		return s.Default, nil
 	case SlotRules:
+		var opts RulesOptions
+		if j.rules != nil {
+			opts = *j.rules
+		}
 		text := s.Default
 		if n := j.wired[s.Name]; n != nil {
-			text = n.Data.(*RulesData).Text
+			rd := n.Data.(*RulesData)
+			text = rd.Text
+			if rd.DownloadDetour != "" {
+				opts.DownloadDetour = rd.DownloadDetour
+			}
+			if rd.ClashRewrites != nil {
+				opts.ClashRewrites = rd.ClashRewrites
+			}
+			if rd.SingboxRewrites != nil {
+				opts.SingboxRewrites = rd.SingboxRewrites
+			}
 		}
-		rules, err := newRulesValue(text)
+		rules, err := newRulesValue(text, opts)
 		if err != nil {
 			return nil, fmt.Errorf("slot %q: %w", s.Name, err)
 		}
@@ -341,7 +356,7 @@ func parseSurgeProxies(text string, rename func(string) string) (names, lines []
 		}
 		name = rename(name)
 		names = append(names, name)
-		lines = append(lines, name+" ="+rest)
+		lines = append(lines, name+" = "+strings.TrimSpace(rest))
 	}
 	return names, lines
 }

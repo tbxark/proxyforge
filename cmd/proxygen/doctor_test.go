@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/tbxark/proxy/internal/graph"
 	"github.com/tbxark/proxy/internal/ops"
+	"github.com/tbxark/proxy/internal/store"
 )
 
 func TestDoctorGraphStates(t *testing.T) {
@@ -46,7 +48,12 @@ func TestDoctorRemoteSelectionAndFailures(t *testing.T) {
 			return ops.Result{Code: 1, Stderr: "unavailable"}, nil
 		}
 	}
-	if err := doctorRemote(t.Context(), path, []string{"HK"}, connect); err == nil {
+	g, err := store.Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := graph.Compile(g)
+	if err := doctorRemoteResult(t.Context(), result, []string{"HK"}, connect); err == nil {
 		t.Fatal("failed remote checks must return an error")
 	}
 	if len(hosts) != 1 || hosts[0] != "hk" {

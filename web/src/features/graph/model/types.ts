@@ -32,6 +32,10 @@ export interface ClientNode {
   skipVerify: boolean;
   tfo: boolean;
   mode?: string;
+  upMbps?: number;
+  downMbps?: number;
+  ipVersion?: string;
+  blockQuic?: string;
 }
 
 export interface DeployTarget {

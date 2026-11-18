@@ -45,7 +45,7 @@ func TestSSHRunsScriptsThroughTheSSHBinaryWithQuotingAndStdin(t *testing.T) {
 
 	// a whole deployment through it
 	target := deploy.DeployTarget{Label: "sing-box", RemotePath: h.config, Container: "sing-box", Content: "NEW", Check: true}
-	if err := DeployTarget(context.Background(), SSH("my-server"), target, DeployOptions{ObserveSeconds: 0.2}); err != nil {
+	if err := DeployTarget(context.Background(), SSH("my-server"), target, DeployOptions{ObserveSeconds: 0.01}); err != nil {
 		t.Fatal(err)
 	}
 	if h.live(t) != "NEW" {

@@ -2,6 +2,7 @@ import { Copy, Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/shared/ui/button';
+import { ConfirmDialog } from '@/shared/ui/confirm-dialog.tsx';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/shared/ui/dialog';
 import { CommitInput } from '@/shared/ui/fields.tsx';
 import { Input, Textarea } from '@/shared/ui/input';
@@ -82,13 +83,23 @@ function Editor({ template }: { template: Template }) {
   const addSlot = useConfigsStore(s => s.addSlot);
   const templates = useConfigsStore(s => s.templates);
   const used = useConfigsStore(s => s.nodes.filter(n => n.type === 'config' && (n.data as { template?: string }).template === template.name).length);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   return (
     <>
       <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-[1fr_9rem_auto]">
         <div className="flex flex-col gap-1.5"><Label>Name</Label><CommitInput value={template.name} validate={name => templateNameError(name, templates, template.name)} onCommit={name => updateTemplate(template.name, { name })} /></div>
         <div className="flex flex-col gap-1.5"><Label>Format</Label><Select<TemplateFormat> value={template.format} options={TEMPLATE_FORMATS} onValueChange={format => updateTemplate(template.name, { format })} /></div>
-        <Button variant="outline" size="icon-sm" title="Delete this template" onClick={() => { if (confirm(`Delete template "${template.name}"? ${used} config(s) using it will lose their wiring.`)) { removeTemplate(template.name); } }}><Trash2 /></Button>
+        <Button variant="outline" size="icon-sm" title="Delete this template" onClick={() => setConfirmDelete(true)}><Trash2 /></Button>
       </div>
+      <ConfirmDialog
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title={`Delete template "${template.name}"?`}
+        description={`${used} config(s) using it will keep their name and output path, but lose their slot wiring.`}
+        confirmLabel="Delete template"
+        danger
+        onConfirm={() => removeTemplate(template.name)}
+      />
       <div className="flex min-h-72 flex-1 flex-col gap-1.5">
         <Label>Body</Label>
         <Textarea className="min-h-0 flex-1 resize-none whitespace-pre" spellCheck={false} wrap="off" value={template.body} onChange={e => updateTemplate(template.name, { body: e.target.value })} />

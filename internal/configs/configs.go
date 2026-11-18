@@ -107,10 +107,26 @@ type LinkData struct {
 	StripEmoji bool   `json:"stripEmoji"`
 }
 
+// URLRewrite replaces From with To once in a rule-set URL's host and path.
+type URLRewrite struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// RulesOptions configures how Surge rule lists are turned into Clash and sing-box rule sets.
+type RulesOptions struct {
+	DownloadDetour  string       `json:"downloadDetour,omitempty"`
+	ClashRewrites   []URLRewrite `json:"clashRewrites,omitempty"`
+	SingboxRewrites []URLRewrite `json:"singboxRewrites,omitempty"`
+}
+
 // RulesData is a Surge rule list.
 type RulesData struct {
-	Name string `json:"name"`
-	Text string `json:"text"`
+	Name            string       `json:"name"`
+	Text            string       `json:"text"`
+	DownloadDetour  string       `json:"downloadDetour,omitempty"`
+	ClashRewrites   []URLRewrite `json:"clashRewrites,omitempty"`
+	SingboxRewrites []URLRewrite `json:"singboxRewrites,omitempty"`
 }
 
 type TextData struct {
@@ -186,6 +202,7 @@ type ConfigSet struct {
 	Version int `json:"version"`
 	// Dir is where the configs are written (as typed: `~` and paths relative to the config directory work); empty means `out/configs`.
 	Dir       string        `json:"dir"`
+	Rules     *RulesOptions `json:"rules,omitempty"`
 	Templates []*Template   `json:"templates"`
 	Nodes     []*ConfigNode `json:"nodes"`
 	Edges     []Edge        `json:"edges"`
@@ -270,6 +287,17 @@ func ParseConfigs(data []byte) (*ConfigSet, error) {
 			}
 		}
 	}
+	validateRewrites := func(owner string, rules []URLRewrite) {
+		for _, r := range rules {
+			if r.From == "" {
+				errs = append(errs, fmt.Errorf("%s: rule-set URL rewrite \"from\" cannot be empty", owner))
+			}
+		}
+	}
+	if set.Rules != nil {
+		validateRewrites("rules", set.Rules.ClashRewrites)
+		validateRewrites("rules", set.Rules.SingboxRewrites)
+	}
 	ids := map[string]bool{}
 	for i, n := range set.Nodes {
 		switch {
@@ -279,6 +307,10 @@ func ParseConfigs(data []byte) (*ConfigSet, error) {
 			errs = append(errs, fmt.Errorf("node id %q is used twice", n.ID))
 		}
 		ids[n.ID] = true
+		if rd, ok := n.Data.(*RulesData); ok {
+			validateRewrites("node "+n.title(), rd.ClashRewrites)
+			validateRewrites("node "+n.title(), rd.SingboxRewrites)
+		}
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err

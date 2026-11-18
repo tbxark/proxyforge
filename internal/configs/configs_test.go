@@ -1,6 +1,7 @@
 package configs
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -9,10 +10,10 @@ import (
 )
 
 const testRules = `# > China
-RULE-SET,https://fuxxmyruler.tbxark.com/proxy/Surge/Direct.list,China
-DOMAIN-SET,https://fuxxofruler.tbxark.com/Surge/China/China_Domain.list,China
-RULE-SET,https://fuxxofruler.tbxark.com/Surge/Google/Google.list,Proxy,extended-matching
-RULE-SET,https://fuxxofruler.tbxark.com/Surge/Google/Google.list,Final
+RULE-SET,https://rules.example.com/proxy/Surge/Direct.list,China
+DOMAIN-SET,https://rules.example.com/Surge/China/China_Domain.list,China
+RULE-SET,https://rules.example.com/Surge/Google/Google.list,Proxy,extended-matching
+RULE-SET,https://rules.example.com/Surge/Google/Google.list,Final
 `
 
 const airport = `{"outbounds": [
@@ -96,28 +97,28 @@ proxy-providers:
 rule-providers:
   Direct:
     type: http
-    url: "https://fuxxmyruler.tbxark.com/proxy/Clash/Direct.yaml"
+    url: "https://rules.example.com/proxy/Clash/Direct.yaml"
     interval: 600
     behavior: classical
     format: yaml
     size-limit: 0
   China_Domain:
     type: http
-    url: "https://fuxxofruler.tbxark.com/Clash/China/China_Domain.yaml"
+    url: "https://rules.example.com/Clash/China/China_Domain.yaml"
     interval: 600
     behavior: domain
     format: yaml
     size-limit: 0
   Google:
     type: http
-    url: "https://fuxxofruler.tbxark.com/Clash/Google/Google.yaml"
+    url: "https://rules.example.com/Clash/Google/Google.yaml"
     interval: 600
     behavior: classical
     format: yaml
     size-limit: 0
   Google_2:
     type: http
-    url: "https://fuxxofruler.tbxark.com/Clash/Google/Google.yaml"
+    url: "https://rules.example.com/Clash/Google/Google.yaml"
     interval: 600
     behavior: classical
     format: yaml
@@ -440,7 +441,7 @@ FINAL,Final
 
 func TestSurgeListWithoutSectionsIsAllProxies(t *testing.T) {
 	names, lines := parseSurgeProxies("# a list as policy-path serves it\nA = trojan, a, 1\n\nB=snell, b, 2\n", func(s string) string { return s })
-	if strings.Join(names, ",") != "A,B" || lines[1] != "B =snell, b, 2" {
+	if strings.Join(names, ",") != "A,B" || lines[1] != "B = snell, b, 2" {
 		t.Fatalf("%v %v", names, lines)
 	}
 }
@@ -496,5 +497,60 @@ func TestPlanOnlyScopesEdgesAndRejectsInvalidWiresOnTarget(t *testing.T) {
 		if got := cleanOut(out); got != "" {
 			t.Errorf("cleanOut(%q) = %q, want empty", out, got)
 		}
+	}
+}
+
+func TestRulesValuePreservesQueryTokensSupportsCustomRewritesAndRejectsMalformedURLs(t *testing.T) {
+	rv, err := newRulesValue("DOMAIN-SET,https://rules.example.com/Surge/China/China_Domain.list?token=abc,China\n", RulesOptions{})
+	if err != nil {
+		t.Fatalf("newRulesValue: %v", err)
+	}
+	if !strings.Contains(rv.Clash, "China_Domain:\n") || !strings.Contains(rv.Clash, "- RULE-SET,China_Domain,China") {
+		t.Errorf("clash provider name included query string:\n%s", rv.Clash)
+	}
+	if !strings.Contains(rv.Clash, "https://rules.example.com/Clash/China/China_Domain.yaml?token=abc") {
+		t.Errorf("clash URL lost rewrite or query string:\n%s", rv.Clash)
+	}
+	sbJSON, _ := json.Marshal(rv.SingboxRuleSet[0])
+	if !strings.Contains(string(sbJSON), `"tag":"China_Domain"`) ||
+		!strings.Contains(string(sbJSON), `"url":"https://rules.example.com/SingBox/China/China_Domain.srs?token=abc"`) ||
+		strings.Contains(string(sbJSON), "download_detour") {
+		t.Errorf("unexpected default singbox rule_set: %s", sbJSON)
+	}
+
+	// Custom per-node rewrites (including host change and suffix stripping) and downloadDetour.
+	custom, err := newRulesValue("DOMAIN-SET,https://src.example.com/Surge/China/China_Domain.list?token=abc,China\n", RulesOptions{
+		DownloadDetour: "Proxy",
+		ClashRewrites:  []URLRewrite{{From: "src.example.com/Surge/", To: "clash.example.com/"}, {From: ".list", To: ".yaml"}},
+		SingboxRewrites: []URLRewrite{
+			{From: "src.example.com/Surge/", To: "sb.example.com/"},
+			{From: ".list", To: ".srs"},
+			{From: "_Domain", To: ""},
+		},
+	})
+	if err != nil {
+		t.Fatalf("custom newRulesValue: %v", err)
+	}
+	if !strings.Contains(custom.Clash, "https://clash.example.com/China/China_Domain.yaml?token=abc") {
+		t.Errorf("custom clash rewrite failed:\n%s", custom.Clash)
+	}
+	customJSON, _ := json.Marshal(custom.SingboxRuleSet[0])
+	if !strings.Contains(string(customJSON), `"tag":"China"`) ||
+		!strings.Contains(string(customJSON), `"url":"https://sb.example.com/China/China.srs?token=abc"`) ||
+		!strings.Contains(string(customJSON), `"download_detour":"Proxy"`) {
+		t.Errorf("custom singbox rule_set failed: %s", customJSON)
+	}
+	rulesJSON, _ := json.Marshal(custom.SingboxRules[0])
+	if !strings.Contains(string(rulesJSON), `"rule_set":"China"`) {
+		t.Errorf("unexpected singbox rule: %s", rulesJSON)
+	}
+
+	for _, bad := range []string{"httpfoo", "http://", "ftp://example.com/a.list"} {
+		if _, err := newRulesValue("RULE-SET,"+bad+",Proxy\n", RulesOptions{}); err == nil {
+			t.Errorf("malformed URL %q should be rejected", bad)
+		}
+	}
+	if _, err := ParseConfigs([]byte(`{"version":1,"templates":[],"nodes":[{"id":"r","type":"rules","data":{"name":"r","text":"","clashRewrites":[{"from":"","to":"x"}]}}],"edges":[]}`)); err == nil {
+		t.Error("ParseConfigs should reject empty rewrite 'from'")
 	}
 }

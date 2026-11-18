@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Slot, Template } from './model.ts';
-import { slotNameError, templateNameError } from './model.ts';
+import type { RulesOptions, Slot, Template } from './model.ts';
+import { formatRewrites, parseRewrites, slotNameError, templateNameError } from './model.ts';
+import { redoConfigs, resetConfigsHistory, undoConfigs, useConfigsHistoryStore } from './history.ts';
 import { toFile, useConfigsStore } from './store.ts';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 const template = (name: string): Template => ({ name, format: 'clash', body: '', slots: [] });
 const slot = (name: string): Slot => ({ name, kind: 'text', default: '' });
@@ -123,5 +127,152 @@ describe('configs store behaviors', () => {
     expect(sentBases).toEqual(['rev-2', 'rev-3']);
     expect(useConfigsStore.getState().conflict).toBe(false);
     expect(useConfigsStore.getState().revision).toBe('rev-4');
+  });
+
+  it('applies newTemplateFor, updateTemplate, and removeTemplate atomically in a single update', () => {
+    useConfigsStore.setState({
+      status: 'ready',
+      dir: '',
+      editingTemplate: '',
+      templates: [],
+      nodes: [
+        { id: 'txt1', type: 'text', position: { x: 0, y: 0 }, data: { name: 'h', text: 'x' } },
+        { id: 'cfg1', type: 'config', position: { x: 200, y: 0 }, data: { name: 'c', template: '', out: 'c.yaml' } },
+      ],
+      edges: [],
+    });
+
+    let updates = 0;
+    const unsub = useConfigsStore.subscribe(() => { updates += 1; });
+
+    useConfigsStore.getState().newTemplateFor('cfg1');
+    expect(updates).toBe(1);
+    const created = useConfigsStore.getState().templates[0]!.name;
+    expect(useConfigsStore.getState().editingTemplate).toBe(created);
+    expect((useConfigsStore.getState().nodes[1]!.data as { template: string }).template).toBe(created);
+
+    useConfigsStore.getState().addSlot(created);
+    useConfigsStore.getState().onConnect({ source: 'txt1', sourceHandle: 'out', target: 'cfg1', targetHandle: 'slot_1' });
+    expect(useConfigsStore.getState().edges).toHaveLength(1);
+
+    updates = 0;
+    useConfigsStore.getState().updateTemplate(created, { name: 'renamed' });
+    expect(updates).toBe(1);
+    expect(useConfigsStore.getState().editingTemplate).toBe('renamed');
+    expect((useConfigsStore.getState().nodes[1]!.data as { template: string }).template).toBe('renamed');
+
+    updates = 0;
+    useConfigsStore.getState().removeTemplate('renamed');
+    expect(updates).toBe(1);
+    expect(useConfigsStore.getState().editingTemplate).toBe('');
+    expect(useConfigsStore.getState().templates).toHaveLength(0);
+    expect((useConfigsStore.getState().nodes[1]!.data as { template: string }).template).toBe('');
+    expect(useConfigsStore.getState().edges).toHaveLength(0);
+
+    unsub();
+  });
+});
+
+describe('rules rewrites helpers', () => {
+  it('formats and parses URL rewrite rules while ignoring blanks and comments', () => {
+    const raw = `
+# convert Surge rule provider paths to Clash/sing-box
+/Surge/ -> /Clash/
+https://example.com/a/ -> https://example.com/b/
+`;
+    const parsed = parseRewrites(raw);
+    expect(parsed.error).toBeUndefined();
+    expect(parsed.rewrites).toEqual([
+      { from: '/Surge/', to: '/Clash/' },
+      { from: 'https://example.com/a/', to: 'https://example.com/b/' },
+    ]);
+    expect(formatRewrites(parsed.rewrites)).toBe('/Surge/ -> /Clash/\nhttps://example.com/a/ -> https://example.com/b/');
+    expect(parseRewrites('# comment only\n   ')).toEqual({ rewrites: undefined });
+  });
+
+  it('rejects malformed rewrite lines', () => {
+    expect(parseRewrites('/Surge/ /Clash/').error).toMatch(/->/);
+    expect(parseRewrites(' -> /Clash/').error).toMatch(/empty/i);
+  });
+});
+
+describe('configs canvas duplicate, deleteSelected, rules preservation, and history', () => {
+  it('preserves top-level rules in toFile, duplicates nodes deeply, and deletes selected items cleanly', () => {
+    const rules: RulesOptions = {
+      downloadDetour: 'Proxy',
+      clashRewrites: [{ from: '/Surge/', to: '/Clash/' }],
+    };
+    useConfigsStore.setState({
+      status: 'ready',
+      dir: '/tmp/out',
+      rules,
+      templates: [{ name: 't1', format: 'clash', body: '', slots: [{ name: 'sub', kind: 'text', default: '' }] }],
+      nodes: [
+        { id: 'txt1', type: 'text', position: { x: 10, y: 20 }, data: { name: 'hdr', text: 'hello' }, selected: true },
+        { id: 'cfg1', type: 'config', position: { x: 200, y: 20 }, data: { name: 'cfg', template: 't1', out: 'a.yaml' }, selected: false },
+      ],
+      edges: [
+        { id: 'e1', source: 'txt1', sourceHandle: 'out', target: 'cfg1', targetHandle: 'sub', selected: false },
+      ],
+    });
+
+    expect(toFile(useConfigsStore.getState()).rules).toEqual(rules);
+
+    useConfigsStore.getState().duplicateNode('txt1');
+    const afterDup = useConfigsStore.getState();
+    expect(afterDup.nodes).toHaveLength(3);
+    const dup = afterDup.nodes[2]!;
+    expect(dup.id).not.toBe('txt1');
+    expect(dup.position).toEqual({ x: 50, y: 60 });
+    expect(dup.data).toEqual({ name: 'hdr', text: 'hello' });
+    expect(dup.data).not.toBe(afterDup.nodes[0]!.data);
+    expect(dup.selected).toBe(true);
+    expect(afterDup.nodes[0]!.selected).toBe(false);
+
+    // Delete only the duplicated node (currently selected); original node + wire stay.
+    useConfigsStore.getState().deleteSelected();
+    expect(useConfigsStore.getState().nodes.map(n => n.id)).toEqual(['txt1', 'cfg1']);
+    expect(useConfigsStore.getState().edges.map(e => e.id)).toEqual(['e1']);
+  });
+
+  it('tracks undo/redo across canvas and template edits while ignoring selection changes', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+
+    useConfigsStore.setState({
+      status: 'ready',
+      dir: '',
+      rules: undefined,
+      templates: [],
+      nodes: [{ id: 'txt1', type: 'text', position: { x: 0, y: 0 }, data: { name: 'a', text: 'one' }, selected: false }],
+      edges: [],
+    });
+    resetConfigsHistory();
+    expect(useConfigsHistoryStore.getState()).toEqual({ canUndo: false, canRedo: false });
+
+    // Selection changes should not record an undo step.
+    useConfigsStore.getState().selectOnly('txt1');
+    expect(useConfigsHistoryStore.getState()).toEqual({ canUndo: false, canRedo: false });
+
+    vi.advanceTimersByTime(1000);
+    useConfigsStore.getState().updateData('txt1', { text: 'two' });
+    expect(useConfigsHistoryStore.getState()).toEqual({ canUndo: true, canRedo: false });
+
+    vi.advanceTimersByTime(1000);
+    useConfigsStore.getState().addNode('rules', { x: 120, y: 40 });
+    expect(useConfigsStore.getState().nodes).toHaveLength(2);
+
+    undoConfigs();
+    expect(useConfigsStore.getState().nodes).toHaveLength(1);
+    expect((useConfigsStore.getState().nodes[0]!.data as { text: string }).text).toBe('two');
+    expect(useConfigsHistoryStore.getState()).toEqual({ canUndo: true, canRedo: true });
+
+    undoConfigs();
+    expect((useConfigsStore.getState().nodes[0]!.data as { text: string }).text).toBe('one');
+    expect(useConfigsHistoryStore.getState()).toEqual({ canUndo: false, canRedo: true });
+
+    redoConfigs();
+    expect((useConfigsStore.getState().nodes[0]!.data as { text: string }).text).toBe('two');
+    expect(useConfigsHistoryStore.getState()).toEqual({ canUndo: true, canRedo: true });
   });
 });

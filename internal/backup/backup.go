@@ -10,9 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -116,12 +117,7 @@ func Open(sealed []byte, identities ...age.Identity) (map[string][]byte, error) 
 }
 
 func isKept(name string) bool {
-	for _, f := range Files {
-		if f == name {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(Files, name)
 }
 
 // ParseRecipient reads an SSH public key: the line itself (`ssh-ed25519 AAAA…`) or the path of a .pub file.
@@ -281,10 +277,5 @@ func Apply(home string, changes []Change) ([]string, error) {
 
 // Names lists the files of a backup, sorted.
 func Names(files map[string][]byte) []string {
-	names := make([]string, 0, len(files))
-	for name := range files {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
+	return slices.Sorted(maps.Keys(files))
 }

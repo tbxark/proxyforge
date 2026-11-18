@@ -193,7 +193,7 @@
     {
       "level": "error",
       "nodeId": "subscription-30",
-      "message": "Group name \"bad group!\" may only contain letters, digits, \"_\", \"-\" and \".\""
+      "message": "Group name \"bad group!\" must start with a letter, digit or \"_\" and contain only letters, digits, \"_\", \"-\" and \".\""
     },
     {
       "level": "error",
@@ -208,7 +208,7 @@
     {
       "level": "error",
       "nodeId": "subscription-31",
-      "message": "Group name \"bad group!\" may only contain letters, digits, \"_\", \"-\" and \".\""
+      "message": "Group name \"bad group!\" must start with a letter, digit or \"_\" and contain only letters, digits, \"_\", \"-\" and \".\""
     },
     {
       "level": "error",

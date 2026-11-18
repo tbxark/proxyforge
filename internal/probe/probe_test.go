@@ -21,8 +21,10 @@ import (
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/protocol/anytls"
 	"github.com/sagernet/sing-box/protocol/hysteria2"
+	"github.com/sagernet/sing-box/protocol/mixed"
 	"github.com/sagernet/sing-box/protocol/shadowsocks"
 	"github.com/sagernet/sing-box/protocol/snell"
+	"github.com/sagernet/sing-box/protocol/socks"
 	"github.com/sagernet/sing-box/protocol/trojan"
 	"github.com/sagernet/sing-box/protocol/tuic"
 	"github.com/sagernet/sing-box/protocol/vless"
@@ -145,6 +147,7 @@ const testUUID = "123e4567-e89b-42d3-a456-426614174000"
 func TestEveryClientProtocolIsAcceptedBySingbox(t *testing.T) {
 	nodes := []graph.ClientNode{
 		{Name: "T", Protocol: "trojan", Host: "h", Port: 1, Password: "p", SNI: "h"},
+		{Name: "H", Protocol: "hysteria2", Host: "h", Port: 6, Password: "p", SNI: "h", UpMbps: 100, DownMbps: 100},
 		{Name: "V", Protocol: "vless", Host: "h", Port: 2, UUID: testUUID, SNI: "h"},
 		{Name: "M", Protocol: "vmess", Host: "h", Port: 3, UUID: testUUID, SNI: "h"},
 		{Name: "S", Protocol: "shadowsocks", Host: "h", Port: 4, Method: "aes-256-gcm", Password: "p"},
@@ -160,18 +163,24 @@ func TestEveryClientProtocolIsAcceptedBySingbox(t *testing.T) {
 	}
 }
 
-// The server side: the inbounds the graph generates for the new protocols must parse as sing-box inbounds.
+// The server side: all 10 server inbound protocols the graph generates must parse as sing-box inbounds.
 func TestEveryServerProtocolIsAcceptedBySingbox(t *testing.T) {
 	g := &graph.Graph{Version: 2,
 		Nodes: []*graph.Node{
 			{ID: "s", Type: graph.KindServer, Data: &graph.ServerData{Enabled: true, Name: "US", Domain: "us.example.com", SkipVerify: true, Generate: true}},
+			{ID: "t", Type: graph.KindProxy, Data: &graph.ProxyData{Protocol: "trojan", Ports: "8100", Password: "pw", Publish: true}},
+			{ID: "h", Type: graph.KindProxy, Data: &graph.ProxyData{Protocol: "hysteria2", Ports: "8200", Password: "pw", Publish: true}},
+			{ID: "a", Type: graph.KindProxy, Data: &graph.ProxyData{Protocol: "anytls", Ports: "8300", Password: "pw", Publish: true}},
+			{ID: "n", Type: graph.KindProxy, Data: &graph.ProxyData{Protocol: "snell", Ports: "8350", Password: "0123456789abcdef", Publish: true}},
 			{ID: "v", Type: graph.KindProxy, Data: &graph.ProxyData{Protocol: "vless", Ports: "8400", UUID: testUUID, Publish: true}},
 			{ID: "m", Type: graph.KindProxy, Data: &graph.ProxyData{Protocol: "vmess", Ports: "8500", UUID: testUUID, Publish: true}},
 			{ID: "x", Type: graph.KindProxy, Data: &graph.ProxyData{Protocol: "shadowsocks", Ports: "8600", Method: "2022-blake3-aes-128-gcm", Password: "AAAAAAAAAAAAAAAAAAAAAA==", Publish: true}},
 			{ID: "u", Type: graph.KindProxy, Data: &graph.ProxyData{Protocol: "tuic", Ports: "8700", UUID: testUUID, Password: "tuic-password", Publish: true}},
+			{ID: "k", Type: graph.KindProxy, Data: &graph.ProxyData{Protocol: "socks", Ports: "8800"}},
+			{ID: "i", Type: graph.KindProxy, Data: &graph.ProxyData{Protocol: "mixed", Ports: "8900"}},
 		},
 	}
-	for i, proxy := range []string{"v", "m", "x", "u"} {
+	for i, proxy := range []string{"t", "h", "a", "n", "v", "m", "x", "u", "k", "i"} {
 		g.Edges = append(g.Edges, graph.Edge{ID: strconv.Itoa(i), Source: proxy, SourceHandle: "deploy", Target: "s", TargetHandle: "in"})
 	}
 	r := graph.Compile(g)
@@ -188,9 +197,12 @@ func TestEveryServerProtocolIsAcceptedBySingbox(t *testing.T) {
 	if err := options.UnmarshalJSONContext(serverContext(context.Background()), []byte(config)); err != nil {
 		t.Fatalf("sing-box rejected the server config: %v\n%s", err, config)
 	}
+	if len(options.Inbounds) != 10 {
+		t.Fatalf("parsed %d inbounds, want 10", len(options.Inbounds))
+	}
 }
 
-// serverContext is boxContext with the inbounds of the client protocols, so server configs can be parsed too.
+// serverContext is boxContext with the inbounds of all server protocols, so server configs can be parsed too.
 func serverContext(ctx context.Context) context.Context {
 	inbounds := inbound.NewRegistry()
 	vless.RegisterInbound(inbounds)
@@ -201,6 +213,8 @@ func serverContext(ctx context.Context) context.Context {
 	hysteria2.RegisterInbound(inbounds)
 	anytls.RegisterInbound(inbounds)
 	snell.RegisterInbound(inbounds)
+	mixed.RegisterInbound(inbounds)
+	socks.RegisterInbound(inbounds)
 	return box.Context(ctx, inbounds, outboundRegistry(), endpoint.NewRegistry(), dnsTransports(), service.NewRegistry(), certificate.NewRegistry())
 }
 

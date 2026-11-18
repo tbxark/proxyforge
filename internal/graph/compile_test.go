@@ -241,7 +241,7 @@ func TestSnellIsServedBySingboxAndSurgeButNotClash(t *testing.T) {
 	if in["type"] != "snell" || in["version"] != 6.0 || in["psk"] != "snell-psk-123456" || in["tls"] != nil || in["users"] != nil {
 		t.Errorf("inbound = %v", in)
 	}
-	if !strings.Contains(file(t, r, "client/surge/selfhost.conf"), "US-Snell-8300=snell,us.example.com,8300,version=6,psk=\"snell-psk-123456\",mode=default,tfo=true,reuse=true") ||
+	if !strings.Contains(file(t, r, "client/surge/selfhost.conf"), "US-Snell-8300=snell,us.example.com,8300,version=6,psk=\"snell-psk-123456\",mode=default,ip-version=v4-only,tfo=true,block-quic=on,reuse=true") ||
 		strings.Contains(file(t, r, "client/clash/selfhost.yaml"), "snell") ||
 		!strings.Contains(file(t, r, "client/sing-box/selfhost.json"), `"type": "snell"`) {
 		t.Errorf("client files: %v", paths(r))
@@ -973,5 +973,197 @@ func TestCanConnectAndAdditionalResolveValidations(t *testing.T) {
 		if !hasIssue(r, "warning", want) {
 			t.Errorf("missing warning containing %q; got %+v", want, r.Issues)
 		}
+	}
+}
+
+func TestTrojanRelayMemberOmitsTCPOnlyNetworkAndGroupNamesRejectLeadingDotsOrDashes(t *testing.T) {
+	b := &Builder{}
+	us := srv(b, "US", "us.example.com")
+	sg := srv(b, "SG", "sg.example.com")
+	relay := b.Add(KindRelay, func(d any) { d.(*RelayData).Name = "us-out" })
+	b.Link(relay, "members", us, "member")
+	b.Link(prx(b, "trojan", "p1", "8400"), "deploy", us, "in")
+	pSG := prx(b, "trojan", "p2", "8401")
+	b.Link(pSG, "deploy", sg, "in").Link(pSG, "egress", relay, "in")
+	r := Compile(b.Graph())
+	if len(errorsOf(r)) != 0 {
+		t.Fatalf("unexpected errors: %v", r.Issues)
+	}
+	for _, out := range singbox(t, r, "sg").Outbounds {
+		if out["type"] == "trojan" {
+			if netVal, ok := out["network"]; ok {
+				t.Fatalf("trojan relay member outbound must omit network so UDP works too, got %v", netVal)
+			}
+		}
+	}
+
+	for _, bad := range []string{".", "..", ".hidden", "-flag"} {
+		gb := &Builder{}
+		gb.Add(KindSubscription, func(d any) { d.(*SubscriptionData).Group = bad })
+		if gr := Compile(gb.Graph()); !hasIssue(gr, "error", "Group name") {
+			t.Errorf("group name %q should fail validation, got %+v", bad, gr.Issues)
+		}
+	}
+}
+
+func intPtr(v int) *int { return &v }
+
+func TestConfigurableSurgeAndHysteria2DefaultsAndOverrides(t *testing.T) {
+	b := &Builder{}
+	us := srv(b, "US", "us.example.com")
+	sg := srv(b, "SG", "sg.example.com")
+	relay := b.Add(KindRelay, func(d any) { d.(*RelayData).Name = "us-out" })
+	hyDefault := prx(b, "hysteria2", "pw1", "8600")
+	hyCustom := prx(b, "hysteria2", "pw2", "8601", func(p *ProxyData) {
+		p.UpMbps = intPtr(200)
+		p.DownMbps = intPtr(300)
+		p.IPVersion = "dual"
+		p.BlockQuic = "off"
+	})
+	hyBBR := prx(b, "hysteria2", "pw3", "8602", func(p *ProxyData) {
+		p.UpMbps = intPtr(0)
+		p.DownMbps = intPtr(0)
+	})
+	hyOpt := prx(b, "hysteria2", "pw4", "8603", func(p *ProxyData) {
+		p.Options = jsonobj.O("up_mbps", 250, "down_mbps", 350)
+	})
+	hyOptBBR := prx(b, "hysteria2", "pw5", "8604", func(p *ProxyData) {
+		p.Options = jsonobj.O("up_mbps", 0, "down_mbps", 0)
+	})
+	trOmit := prx(b, "trojan", "pw6", "8443", func(p *ProxyData) {
+		p.IPVersion = "none"
+		p.BlockQuic = "none"
+	})
+	vlessDefault := prx(b, "vless", "", "8445", func(p *ProxyData) {
+		p.UUID = "123e4567-e89b-42d3-a456-426614174000"
+	})
+	vlessCustom := prx(b, "vless", "", "8446", func(p *ProxyData) {
+		p.UUID = "123e4567-e89b-42d3-a456-426614174000"
+		p.IPVersion = "prefer-v4"
+		p.BlockQuic = "auto"
+	})
+	sub := b.Add(KindSubscription, func(d any) {
+		d.(*SubscriptionData).Formats = []string{"singbox", "clash", "surge"}
+	})
+
+	b.Link(hyDefault, "deploy", us, "in")
+	b.Link(hyBBR, "deploy", us, "in")
+	b.Link(trOmit, "deploy", us, "in")
+	b.Link(vlessDefault, "deploy", us, "in")
+	b.Link(vlessCustom, "deploy", us, "in")
+
+	b.Link(hyCustom, "deploy", sg, "in")
+	b.Link(hyOpt, "deploy", sg, "in")
+	b.Link(hyOptBBR, "deploy", sg, "in")
+
+	b.Link(relay, "members", sg, "member")
+	b.Link(us, "nodes", sub, "in").Link(sg, "nodes", sub, "in")
+	relayProxy := prx(b, "trojan", "pw7", "8444")
+	b.Link(relayProxy, "deploy", us, "in").Link(relayProxy, "egress", relay, "in")
+
+	r := Compile(b.Graph())
+	if len(errorsOf(r)) != 0 {
+		t.Fatalf("unexpected errors: %v", r.Issues)
+	}
+
+	// Default Hysteria2 emits 100/100 everywhere; 0/0 (BBR) omits bandwidth fields everywhere.
+	usInbounds := singbox(t, r, "us").Inbounds
+	usHyDefault := usInbounds[0]
+	if usHyDefault["up_mbps"] != 100.0 || usHyDefault["down_mbps"] != 100.0 {
+		t.Errorf("default hysteria2 inbound bandwidth = %v/%v, want 100/100", usHyDefault["up_mbps"], usHyDefault["down_mbps"])
+	}
+	usHyBBR := usInbounds[1]
+	if _, ok := usHyBBR["up_mbps"]; ok {
+		t.Errorf("BBR (0/0) hysteria2 inbound should omit up_mbps, got %v", usHyBBR["up_mbps"])
+	}
+
+	sgInbounds := singbox(t, r, "sg").Inbounds
+	if sgInbounds[0]["up_mbps"] != 200.0 || sgInbounds[0]["down_mbps"] != 300.0 {
+		t.Errorf("custom hysteria2 inbound = %v/%v, want 200/300", sgInbounds[0]["up_mbps"], sgInbounds[0]["down_mbps"])
+	}
+	if sgInbounds[1]["up_mbps"] != 250.0 || sgInbounds[1]["down_mbps"] != 350.0 {
+		t.Errorf("options hysteria2 inbound = %v/%v, want 250/350", sgInbounds[1]["up_mbps"], sgInbounds[1]["down_mbps"])
+	}
+	if _, ok := sgInbounds[2]["up_mbps"]; ok {
+		t.Errorf("options 0/0 hysteria2 inbound should omit up_mbps, got %v", sgInbounds[2]["up_mbps"])
+	}
+
+	// Relay member outbounds match Hysteria2 defaults (none here; SG has 8601=200/300, 8603=250/350, 8604=BBR).
+	usOut := map[string]map[string]any{}
+	for _, out := range singbox(t, r, "us").Outbounds {
+		if tag, ok := out["tag"].(string); ok {
+			usOut[tag] = out
+		}
+	}
+	if o := usOut["us-out-sg-hysteria2-8601"]; o["up_mbps"] != 200.0 || o["down_mbps"] != 300.0 {
+		t.Errorf("relay outbound 8601 = %v", o)
+	}
+	if o := usOut["us-out-sg-hysteria2-8603"]; o["up_mbps"] != 250.0 || o["down_mbps"] != 350.0 {
+		t.Errorf("relay outbound 8603 = %v", o)
+	}
+	if o := usOut["us-out-sg-hysteria2-8604"]; o == nil || o["up_mbps"] != nil || o["down_mbps"] != nil {
+		t.Errorf("relay outbound BBR 8604 should exist and omit up_mbps/down_mbps, got %v", o)
+	}
+
+	// Client sing-box, Clash, and Surge outputs reflect defaults, overrides, and omissions.
+	sbSub := file(t, r, "client/sing-box/selfhost.json")
+	for _, want := range []string{
+		"\"tag\": \"US-Hysteria2-8600\",\n      \"type\": \"hysteria2\",\n      \"server\": \"us.example.com\",\n      \"server_port\": 8600,\n      \"password\": \"pw1\",\n      \"up_mbps\": 100,\n      \"down_mbps\": 100",
+		"\"tag\": \"SG-Hysteria2-8601\",\n      \"type\": \"hysteria2\",\n      \"server\": \"sg.example.com\",\n      \"server_port\": 8601,\n      \"password\": \"pw2\",\n      \"up_mbps\": 200,\n      \"down_mbps\": 300",
+	} {
+		if !strings.Contains(sbSub, want) {
+			t.Errorf("sing-box subscription missing %s\n%s", want, sbSub)
+		}
+	}
+	clashSub := file(t, r, "client/clash/selfhost.yaml")
+	for _, want := range []string{
+		`"name":"US-Hysteria2-8600"`, `"up":100,"down":100`,
+		`"name":"SG-Hysteria2-8601"`, `"up":200,"down":300`,
+	} {
+		if !strings.Contains(clashSub, want) {
+			t.Errorf("clash subscription missing %s\n%s", want, clashSub)
+		}
+	}
+	if strings.Contains(clashSub, `"name":"US-Hysteria2-8602","type":"hysteria2","server":"us.example.com","port":8602,"password":"pw3","sni":"us.example.com","skip-cert-verify":false,"up"`) {
+		t.Errorf("BBR clash proxy unexpectedly set up:\n%s", clashSub)
+	}
+
+	surge := file(t, r, "client/surge/selfhost.conf")
+	for _, want := range []string{
+		`US-Hysteria2-8600=hysteria2,us.example.com,8600,password="pw1",ip-version=v4-only,sni="us.example.com",skip-cert-verify=false,block-quic=on,download-bandwidth=100`,
+		`SG-Hysteria2-8601=hysteria2,sg.example.com,8601,password="pw2",ip-version=dual,sni="sg.example.com",skip-cert-verify=false,block-quic=off,download-bandwidth=300`,
+		`US-Hysteria2-8602=hysteria2,us.example.com,8602,password="pw3",ip-version=v4-only,sni="us.example.com",skip-cert-verify=false,block-quic=on`,
+		`US-Trojan-8443=trojan,us.example.com,8443,password="pw6",sni="us.example.com",skip-cert-verify=false,tfo=true,udp-relay=true`,
+		`US-VLESS-8445 = vless, us.example.com, 8445, username=123e4567-e89b-42d3-a456-426614174000, tls=true, ip-version=v4-only, skip-cert-verify=false, udp-relay=true, block-quic=on`,
+		`US-VLESS-8446 = vless, us.example.com, 8446, username=123e4567-e89b-42d3-a456-426614174000, tls=true, ip-version=prefer-v4, skip-cert-verify=false, udp-relay=true, block-quic=auto`,
+	} {
+		if !strings.Contains(surge, want) {
+			t.Errorf("surge config missing:\n%s\nin:\n%s", want, surge)
+		}
+	}
+	if strings.Contains(surge, "US-Hysteria2-8602=hysteria2,us.example.com,8602,password=\"pw3\",ip-version=v4-only,sni=\"us.example.com\",skip-cert-verify=false,block-quic=on,download-bandwidth") {
+		t.Errorf("BBR Hysteria2 surge line should omit download-bandwidth:\n%s", surge)
+	}
+
+	// Validation rejections: mismatched/half-set bandwidth and unknown surge options.
+	for _, tc := range []struct {
+		name  string
+		setup func(*ProxyData)
+		want  string
+	}{
+		{"half field up", func(p *ProxyData) { p.UpMbps = intPtr(100) }, "set both up and down bandwidth"},
+		{"mixed 0 and positive", func(p *ProxyData) { p.UpMbps = intPtr(0); p.DownMbps = intPtr(100) }, "set both up and down bandwidth"},
+		{"half option", func(p *ProxyData) { p.Options = jsonobj.O("up_mbps", 100) }, "set both up and down bandwidth"},
+		{"bad ipVersion", func(p *ProxyData) { p.IPVersion = "bad" }, "ipVersion must be one of"},
+		{"bad blockQuic", func(p *ProxyData) { p.BlockQuic = "bad" }, "blockQuic must be one of"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			badB := &Builder{}
+			bs := srv(badB, "US", "us.example.com")
+			badB.Link(prx(badB, "hysteria2", "pw", "8600", tc.setup), "deploy", bs, "in")
+			if br := Compile(badB.Graph()); !hasIssue(br, "error", tc.want) {
+				t.Errorf("expected error containing %q, got %+v", tc.want, br.Issues)
+			}
+		})
 	}
 }

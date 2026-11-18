@@ -38,7 +38,7 @@ func runWith(ctx context.Context, args []string, stderr io.Writer) error {
 	addr := fs.String("addr", "127.0.0.1:8092", "listen address")
 	configs := fs.String("configs", "", "encrypted text written by proxygen bundle pack; reloaded when it changes (default ~/.config/proxygen/bundle.txt)")
 	reload := fs.Duration("reload", 2*time.Second, "how often to check the configs file")
-	redirect := fs.String("redirect", bundle.DefaultRedirect, "redirect target for unknown or unauthorized requests")
+	redirect := fs.String("redirect", "", "optional redirect URL for unknown or unauthorized requests (default: 404 Not Found)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

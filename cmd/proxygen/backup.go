@@ -7,7 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -58,14 +58,23 @@ func parseBackupFlags(name string, args []string) (*backupOptions, error) {
 	fs := flag.NewFlagSet("backup "+name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.Usage = func() {}
-	fs.StringVar(&o.recipient, "recipient", "", "")
-	fs.StringVar(&o.identity, "identity", "", "")
-	fs.StringVar(&o.out, "out", "", "")
-	fs.StringVar(&o.from, "from", "", "")
-	fs.BoolVar(&o.dryRun, "dry-run", false, "")
-	fs.BoolVar(&o.yes, "yes", false, "")
-	fs.BoolVar(&o.yes, "y", false, "")
-	fs.BoolVar(&o.force, "force", false, "")
+	switch name {
+	case "backup":
+		fs.StringVar(&o.recipient, "recipient", "", "")
+		fs.StringVar(&o.out, "out", "", "")
+	case "restore":
+		fs.StringVar(&o.identity, "identity", "", "")
+		fs.StringVar(&o.out, "out", "", "")
+		fs.StringVar(&o.from, "from", "", "")
+		fs.BoolVar(&o.dryRun, "dry-run", false, "")
+		fs.BoolVar(&o.yes, "yes", false, "")
+		fs.BoolVar(&o.yes, "y", false, "")
+	case "init":
+		fs.StringVar(&o.recipient, "recipient", "", "")
+		fs.StringVar(&o.identity, "identity", "", "")
+		fs.StringVar(&o.out, "out", "", "")
+		fs.BoolVar(&o.force, "force", false, "")
+	}
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}
@@ -244,6 +253,6 @@ func backupSource(from, out string) (string, error) {
 	if len(matches) == 0 {
 		return "", fmt.Errorf("no .age backup in %s", out)
 	}
-	sort.Strings(matches) // the names carry the time
+	slices.Sort(matches) // the names carry the time
 	return matches[len(matches)-1], nil
 }

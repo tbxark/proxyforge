@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -55,18 +56,39 @@ func parseBundleFlags(sub string, args []string) (*bundleOptions, error) {
 	fs := flag.NewFlagSet("bundle "+sub, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.Usage = func() {}
-	fs.StringVar(&o.host, "host", "", "")
-	fs.StringVar(&o.url, "url", "", "")
-	fs.StringVar(&o.remotePath, "remote-path", "", "")
-	fs.StringVar(&o.in, "in", "", "")
-	fs.StringVar(&o.file, "file", "", "")
-	fs.StringVar(&o.key, "key", "", "")
-	fs.StringVar(&o.graph, "graph", "", "")
-	fs.StringVar(&o.configs, "configs", "", "")
-	fs.BoolVar(&o.offline, "offline", false, "")
-	fs.BoolVar(&o.yes, "yes", false, "")
-	fs.BoolVar(&o.yes, "y", false, "")
-	fs.BoolVar(&o.force, "force", false, "")
+	switch sub {
+	case "init":
+		fs.StringVar(&o.host, "host", "", "")
+		fs.StringVar(&o.url, "url", "", "")
+		fs.StringVar(&o.remotePath, "remote-path", "", "")
+		fs.BoolVar(&o.force, "force", false, "")
+	case "pack":
+		fs.StringVar(&o.url, "url", "", "")
+		fs.StringVar(&o.in, "in", "", "")
+		fs.StringVar(&o.file, "file", "", "")
+		fs.StringVar(&o.key, "key", "", "")
+	case "links":
+		fs.StringVar(&o.url, "url", "", "")
+		fs.StringVar(&o.in, "in", "", "")
+		fs.StringVar(&o.key, "key", "", "")
+	case "push":
+		fs.StringVar(&o.host, "host", "", "")
+		fs.StringVar(&o.remotePath, "remote-path", "", "")
+		fs.StringVar(&o.file, "file", "", "")
+		fs.BoolVar(&o.yes, "yes", false, "")
+		fs.BoolVar(&o.yes, "y", false, "")
+	case "publish":
+		fs.StringVar(&o.host, "host", "", "")
+		fs.StringVar(&o.url, "url", "", "")
+		fs.StringVar(&o.remotePath, "remote-path", "", "")
+		fs.StringVar(&o.file, "file", "", "")
+		fs.StringVar(&o.key, "key", "", "")
+		fs.StringVar(&o.graph, "graph", "", "")
+		fs.StringVar(&o.configs, "configs", "", "")
+		fs.BoolVar(&o.offline, "offline", false, "")
+		fs.BoolVar(&o.yes, "yes", false, "")
+		fs.BoolVar(&o.yes, "y", false, "")
+	}
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}
@@ -123,9 +145,9 @@ func bundleCommand(ctx context.Context, args []string) error {
 	if err := settings.Validate(); err != nil {
 		return err
 	}
-	in := cmpOr(o.in, store.OutDir(home))
-	file := cmpOr(o.file, store.BundleTextPath(home))
-	key := cmpOr(o.key, store.KeyPath(home))
+	in := cmp.Or(o.in, store.OutDir(home))
+	file := cmp.Or(o.file, store.BundleTextPath(home))
+	key := cmp.Or(o.key, store.KeyPath(home))
 
 	switch sub {
 	case "pack":
@@ -135,18 +157,8 @@ func bundleCommand(ctx context.Context, args []string) error {
 	case "push":
 		return bundlePush(ctx, file, settings, o.yes)
 	default: // publish
-		if o.in != "" {
-			return errors.New("publish packs ~/.config/proxygen/out (what generate writes); --in is for pack and links")
-		}
 		return bundlePublish(ctx, home, key, file, settings, o)
 	}
-}
-
-func cmpOr(value, fallback string) string {
-	if value != "" {
-		return value
-	}
-	return fallback
 }
 
 func bundleInit(path string, o *bundleOptions) error {
@@ -255,16 +267,19 @@ func runAfterUpdate(ctx context.Context, commands []string) error {
 	return nil
 }
 
-// leftovers are the packed files that this run did not generate (the rendered configs live under configs/ and are not
-// counted): what stays behind in the output folder after a node or an output was removed.
-func leftovers(packed []string, result *graph.CompileResult) []string {
+// leftovers are the packed files that this run did not generate: what stays behind in the output folder after a node,
+// config, or output was removed.
+func leftovers(packed []string, result *graph.CompileResult, configPaths []string) []string {
 	generated := map[string]bool{}
 	for _, f := range result.Files {
 		generated[f.Path] = true
 	}
+	for _, p := range configPaths {
+		generated["configs/"+p] = true
+	}
 	var stale []string
 	for _, name := range packed {
-		if !generated[name] && !strings.HasPrefix(name, "configs/") {
+		if !generated[name] {
 			stale = append(stale, name)
 		}
 	}
@@ -277,7 +292,7 @@ func bundlePublish(ctx context.Context, home, key, file string, settings bundle.
 	if err := requireHost(settings); err != nil {
 		return err // before anything is written
 	}
-	graphPath, err := filepath.Abs(cmpOr(o.graph, store.GraphPath(home)))
+	graphPath, err := filepath.Abs(cmp.Or(o.graph, store.GraphPath(home)))
 	if err != nil {
 		return err
 	}
@@ -290,7 +305,7 @@ func bundlePublish(ctx context.Context, home, key, file string, settings bundle.
 	}
 	out := store.OutDir(home)
 
-	configsPath, err := filepath.Abs(cmpOr(o.configs, store.ConfigsPath(home)))
+	configsPath, err := filepath.Abs(cmp.Or(o.configs, store.ConfigsPath(home)))
 	if err != nil {
 		return err
 	}
@@ -298,8 +313,10 @@ func bundlePublish(ctx context.Context, home, key, file string, settings bundle.
 	if err != nil {
 		return err
 	}
+	var configPaths []string
 	if len(set.Nodes) > 0 { // the configs go in the bundle too, next to the server and client folders
-		if err := renderConfigs(ctx, configsPath, store.CacheDir(home), &options{out: filepath.Join(out, "configs"), offline: o.offline}); err != nil {
+		configPaths, err = renderConfigsWritten(ctx, configsPath, store.CacheDir(home), &options{out: filepath.Join(out, "configs"), offline: o.offline})
+		if err != nil {
 			return err
 		}
 	}
@@ -315,7 +332,7 @@ func bundlePublish(ctx context.Context, home, key, file string, settings bundle.
 		fmt.Fprintf(os.Stderr, "warning: %s/ has no SPECIFIC_TOKEN in %s; its files are encrypted only by AUTH_TOKEN\n", name, key)
 	}
 	fmt.Fprintf(os.Stderr, "encrypted %d files from %s into %s\n", len(built.Files), out, file)
-	if stale := leftovers(built.Files, result); len(stale) > 0 {
+	if stale := leftovers(built.Files, result, configPaths); len(stale) > 0 {
 		fmt.Fprintf(os.Stderr, "warning: %d packed file(s) were not generated just now, e.g. from a removed node (delete them from %s if they should not be published): %s\n", len(stale), out, strings.Join(stale[:min(len(stale), 5)], ", "))
 	}
 

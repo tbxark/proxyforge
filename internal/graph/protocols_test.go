@@ -77,8 +77,9 @@ func TestSurgeWritesTUICAsV5(t *testing.T) {
 		t.Fatalf("errors: %v", errorsOf(r))
 	}
 	want := "US-TUIC-9500=tuic-v5,us.example.com,9500,uuid=" + testUUID + ",password=\"tuic-password\""
-	if text := file(t, r, "client/surge/selfhost.conf"); !strings.Contains(text, want) {
-		t.Errorf("surge config lacks\n%s\nin\n%s", want, text)
+	text := file(t, r, "client/surge/selfhost.conf")
+	if !strings.Contains(text, want) || !strings.Contains(text, "ip-version=v4-only") || !strings.Contains(text, "block-quic=on") {
+		t.Errorf("surge config lacks %q with default ip-version/block-quic in\n%s", want, text)
 	}
 }
 
@@ -150,9 +151,9 @@ func TestSurgeWritesShadowsocksVMessAndVLESS(t *testing.T) {
 	}
 	text := file(t, r, "client/surge/selfhost.conf")
 	for _, want := range []string{
-		"US-Shadowsocks-8200=ss,us.example.com,8200,encrypt-method=aes-256-gcm,password=\"legacy-password\",udp-relay=true",
-		"US-VMess-8100=vmess,us.example.com,8100,username=" + testUUID + ",vmess-aead=true,tls=true,sni=\"us.example.com\",skip-cert-verify=false,udp-relay=true",
-		"US-VLESS-8300 = vless, us.example.com, 8300, username=" + testUUID + ", tls=true, skip-cert-verify=false, udp-relay=true",
+		"US-Shadowsocks-8200=ss,us.example.com,8200,encrypt-method=aes-256-gcm,password=\"legacy-password\",ip-version=v4-only,udp-relay=true,block-quic=on",
+		"US-VMess-8100=vmess,us.example.com,8100,username=" + testUUID + ",ip-version=v4-only,vmess-aead=true,tls=true,sni=\"us.example.com\",skip-cert-verify=false,block-quic=on,udp-relay=true",
+		"US-VLESS-8300 = vless, us.example.com, 8300, username=" + testUUID + ", tls=true, ip-version=v4-only, skip-cert-verify=false, udp-relay=true, block-quic=on",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("surge config lacks\n%s\nin\n%s", want, text)

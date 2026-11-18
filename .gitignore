@@ -12,9 +12,6 @@ data/
 out/
 graph.json
 
-# bundle: plaintext configs and tokens
-bundle/configs/
-bundle/env.json
 # Local AI / agent tooling
 /.agents/
 /.claude/

@@ -68,7 +68,7 @@ func HealthScript(t DeployTarget, settleSeconds, observeSeconds float64) string 
 		"s2=$(status); t2=$(started)",
 		`if [ "$s1" = running ] && [ "$s2" = running ] && [ "$t1" = "$t2" ]; then echo running; exit 0; fi`,
 		fmt.Sprintf(`printf 'container %%s is not healthy: %%s -> %%s\n' %s "$s1" "$s2" >&2`, container),
-		fmt.Sprintf("docker logs --tail 30 %s >&2 2>&1 || true", container),
+		fmt.Sprintf("docker logs --tail 30 %s >&2 || true", container),
 		"exit 1",
 	)
 }

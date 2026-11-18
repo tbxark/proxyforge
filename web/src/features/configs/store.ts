@@ -4,8 +4,8 @@ import { useEffect } from 'react';
 import { toast } from 'sonner';
 import { create } from 'zustand';
 import { NODE_FEEDS, defaultData, newSlot, newTemplate } from '@/features/configs/model.ts';
-import type { ConfigData, ConfigNodeKind, ConfigSet, ConfigsRender, FileNode, LinkData, Slot, Template } from '@/features/configs/model.ts';
-import { compileConfigs, loadConfigs, saveConfigs, writeConfigs } from './api.ts';
+import type { ConfigData, ConfigNodeKind, ConfigSet, ConfigsRender, FileNode, LinkData, RulesOptions, Slot, Template } from '@/features/configs/model.ts';
+import { compileConfigs, loadConfigs, saveConfigs, watchConfigsFile, writeConfigs } from './api.ts';
 
 export type CanvasNode = Node<Record<string, unknown>, ConfigNodeKind>;
 
@@ -18,6 +18,8 @@ interface ConfigsState {
   revision: string;
   conflict: boolean;
   dir: string;
+  rules?: RulesOptions | undefined;
+  snap: boolean;
   templates: Template[];
   nodes: CanvasNode[];
   edges: Edge[];
@@ -39,7 +41,9 @@ interface ConfigsState {
   write: () => Promise<void>;
 
   setDir: (dir: string) => void;
+  setSnap: (snap: boolean) => void;
   importSet: (set: ConfigSet) => void;
+  adoptHistory: (set: ConfigSet) => void;
   clear: () => void;
   onNodesChange: (changes: NodeChange<CanvasNode>[]) => void;
   onEdgesChange: (changes: EdgeChange[]) => void;
@@ -48,6 +52,14 @@ interface ConfigsState {
   addNode: (kind: ConfigNodeKind, position: { x: number; y: number }) => void;
   updateData: (id: string, patch: Record<string, unknown>) => void;
   removeNode: (id: string) => void;
+  removeEdge: (id: string) => void;
+  disconnectNode: (id: string) => void;
+  duplicateNode: (id: string) => void;
+  selectAll: () => void;
+  selectOnly: (id: string) => void;
+  selectKind: (kind: ConfigNodeKind) => void;
+  deleteSelected: () => void;
+  clearSelection: () => void;
 
   editTemplate: (name: string) => void;
   /** Gives a config a new template of its own and opens it. */
@@ -65,20 +77,21 @@ const fromFile = (set: ConfigSet): { nodes: CanvasNode[]; edges: Edge[] } => ({
 });
 
 /** What goes to disk: no selection, sizes or other canvas state. */
-export const toFile = (s: Pick<ConfigsState, 'dir' | 'templates' | 'nodes' | 'edges'>): ConfigSet => ({
+export const toFile = (s: Pick<ConfigsState, 'dir' | 'rules' | 'templates' | 'nodes' | 'edges'>): ConfigSet => ({
   version: 1,
   dir: s.dir,
+  ...(s.rules ? { rules: s.rules } : {}),
   templates: s.templates,
   nodes: s.nodes.map(n => ({ id: n.id, type: n.type, position: { x: n.position.x, y: n.position.y }, data: n.data as unknown as FileNode['data'] })),
   edges: s.edges.map(e => ({ id: e.id, source: e.source, sourceHandle: e.sourceHandle ?? 'out', target: e.target, targetHandle: e.targetHandle ?? '' })),
 });
 
-const snapshot = (s: Pick<ConfigsState, 'dir' | 'templates' | 'nodes' | 'edges'>) => JSON.stringify(toFile(s));
+const snapshot = (s: Pick<ConfigsState, 'dir' | 'rules' | 'templates' | 'nodes' | 'edges'>) => JSON.stringify(toFile(s));
 
 export const isDirty = (s: ConfigsState) => s.status === 'ready' && snapshot(s) !== s.saved;
 
 /** What the rendered files depend on: not where the nodes are on the canvas. */
-const renderKey = (s: Pick<ConfigsState, 'dir' | 'templates' | 'nodes' | 'edges'>) => JSON.stringify(toFile({ ...s, nodes: s.nodes.map(n => ({ ...n, position: { x: 0, y: 0 } })) }));
+const renderKey = (s: Pick<ConfigsState, 'dir' | 'rules' | 'templates' | 'nodes' | 'edges'>) => JSON.stringify(toFile({ ...s, nodes: s.nodes.map(n => ({ ...n, position: { x: 0, y: 0 } })) }));
 
 let nextId = 0;
 const newId = (kind: string) => `${kind}-${Date.now().toString(36)}${(nextId++).toString(36)}`;
@@ -98,6 +111,12 @@ function acceptable(state: ConfigsState, c: { source: string; target: string; ta
 
 let allowEmptySave = false;
 let inflightSave: Promise<boolean> | null = null;
+let onConfigsReset: (() => void) | null = null;
+
+/** Registers a reset callback called whenever configs.json is loaded fresh from disk (avoids a circular import with history.ts). */
+export function setConfigsHistoryReset(fn: (() => void) | null): void {
+  onConfigsReset = fn;
+}
 
 export const useConfigsStore = create<ConfigsState>((set, get) => {
   /** Applies a template change and keeps the wires into its slots in step: renamed slots keep their wires, removed ones lose them. */
@@ -122,10 +141,12 @@ export const useConfigsStore = create<ConfigsState>((set, get) => {
     revision: 'missing',
     conflict: false,
     dir: '',
+    rules: undefined,
+    snap: false,
     templates: [],
     nodes: [],
     edges: [],
-    saved: snapshot({ dir: '', templates: [], nodes: [], edges: [] }),
+    saved: snapshot({ dir: '', rules: undefined, templates: [], nodes: [], edges: [] }),
     saving: false,
     saveError: '',
     preview: null,
@@ -139,8 +160,9 @@ export const useConfigsStore = create<ConfigsState>((set, get) => {
       if (result.kind === 'unavailable') return set({ status: 'offline' });
       if (result.kind === 'invalid') return set({ status: 'invalid', path: result.path, revision: result.revision, error: result.error });
       allowEmptySave = false;
-      const state = { dir: result.set.dir, templates: result.set.templates, ...fromFile(result.set) };
+      const state = { dir: result.set.dir, rules: result.set.rules, templates: result.set.templates, ...fromFile(result.set) };
       set(s => ({ ...state, status: 'ready', path: result.path, revision: result.revision, error: '', conflict: false, saveError: '', saved: snapshot(state), loadId: s.loadId + 1 }));
+      onConfigsReset?.();
     },
 
     save: async (force = false) => {
@@ -207,14 +229,23 @@ export const useConfigsStore = create<ConfigsState>((set, get) => {
     },
 
     setDir: dir => set({ dir }),
+    setSnap: snap => set({ snap }),
     importSet: (loaded) => {
       allowEmptySave = loaded.templates.length === 0 && loaded.nodes.length === 0;
-      const next = { dir: loaded.dir ?? '', templates: loaded.templates, ...fromFile(loaded) };
+      const next = { dir: loaded.dir ?? '', rules: loaded.rules, templates: loaded.templates, ...fromFile(loaded) };
       set(s => ({ ...next, editingTemplate: '', preview: null, loadId: s.loadId + 1 }));
+    },
+    adoptHistory: (loaded) => {
+      allowEmptySave = loaded.templates.length === 0 && loaded.nodes.length === 0;
+      const next = { dir: loaded.dir ?? '', rules: loaded.rules, templates: loaded.templates, ...fromFile(loaded) };
+      set(s => ({
+        ...next,
+        editingTemplate: next.templates.some(t => t.name === s.editingTemplate) ? s.editingTemplate : '',
+      }));
     },
     clear: () => {
       allowEmptySave = true;
-      set(s => ({ dir: '', templates: [], nodes: [], edges: [], editingTemplate: '', preview: null, loadId: s.loadId + 1 }));
+      set(s => ({ dir: '', rules: undefined, templates: [], nodes: [], edges: [], editingTemplate: '', preview: null, loadId: s.loadId + 1 }));
     },
     onNodesChange: changes => set((s) => {
       const nodes = applyNodeChanges(changes, s.nodes);
@@ -241,29 +272,74 @@ export const useConfigsStore = create<ConfigsState>((set, get) => {
       if (nodes.length === 0 && s.templates.length === 0) allowEmptySave = true;
       return { nodes, edges: s.edges.filter(e => e.source !== id && e.target !== id) };
     }),
+    removeEdge: id => set(s => ({ edges: s.edges.filter(e => e.id !== id) })),
+    disconnectNode: id => set(s => ({ edges: s.edges.filter(e => e.source !== id && e.target !== id) })),
+    duplicateNode: (id) => {
+      const source = get().nodes.find(n => n.id === id);
+      if (!source || !source.type) return;
+      const copy: CanvasNode = {
+        id: newId(source.type),
+        type: source.type,
+        position: { x: source.position.x + 40, y: source.position.y + 40 },
+        data: structuredClone(source.data),
+        selected: true,
+      };
+      set(s => ({
+        nodes: [...s.nodes.map(n => (n.selected ? { ...n, selected: false } : n)), copy],
+      }));
+    },
+    selectAll: () => set(s => ({ nodes: s.nodes.map(n => (n.selected ? n : { ...n, selected: true })) })),
+    selectOnly: id => set(s => ({ nodes: s.nodes.map(n => (n.selected === (n.id === id) ? n : { ...n, selected: n.id === id })) })),
+    selectKind: kind => set(s => ({ nodes: s.nodes.map(n => ({ ...n, selected: n.type === kind })) })),
+    deleteSelected: () => set((s) => {
+      const doomed = new Set(s.nodes.filter(n => n.selected).map(n => n.id));
+      const doomedEdges = new Set(s.edges.filter(e => e.selected).map(e => e.id));
+      if (doomed.size === 0 && doomedEdges.size === 0) return {};
+      const nodes = s.nodes.filter(n => !doomed.has(n.id));
+      if (nodes.length === 0 && s.templates.length === 0) allowEmptySave = true;
+      return {
+        nodes,
+        edges: s.edges.filter(e => !doomedEdges.has(e.id) && !doomed.has(e.source) && !doomed.has(e.target)),
+      };
+    }),
+    clearSelection: () => set(s => ({
+      nodes: s.nodes.map(n => (n.selected ? { ...n, selected: false } : n)),
+      edges: s.edges.map(e => (e.selected ? { ...e, selected: false } : e)),
+    })),
 
     editTemplate: name => set({ editingTemplate: name }),
     newTemplateFor: (nodeId) => {
       const template = newTemplate(get().templates);
-      withTemplates(templates => [...templates, template]);
-      set(s => ({ editingTemplate: template.name, nodes: s.nodes.map(n => (n.id === nodeId ? { ...n, data: { ...n.data, template: template.name } } : n)) }));
+      set(s => ({
+        templates: [...s.templates, template],
+        editingTemplate: template.name,
+        nodes: s.nodes.map(n => (n.id === nodeId ? { ...n, data: { ...n.data, template: template.name } } : n)),
+        edges: s.edges.filter(e => e.target !== nodeId),
+      }));
     },
     updateTemplate: (name, patch) => {
-      withTemplates(templates => templates.map(t => (t.name === name ? { ...t, ...patch } : t)));
-      // Config nodes (and the open editor) follow a renamed template.
-      if (patch.name !== undefined && patch.name !== name) {
-        set(s => ({ editingTemplate: s.editingTemplate === name ? patch.name! : s.editingTemplate, nodes: s.nodes.map(n => (n.type === 'config' && (n.data as unknown as ConfigData).template === name ? { ...n, data: { ...n.data, template: patch.name } } : n)) }));
-      }
+      const renamed = patch.name !== undefined && patch.name !== name;
+      set(s => ({
+        templates: s.templates.map(t => (t.name === name ? { ...t, ...patch } : t)),
+        // Config nodes (and the open editor) follow a renamed template.
+        editingTemplate: renamed && s.editingTemplate === name ? patch.name! : s.editingTemplate,
+        nodes: renamed
+          ? s.nodes.map(n => (n.type === 'config' && (n.data as unknown as ConfigData).template === name ? { ...n, data: { ...n.data, template: patch.name } } : n))
+          : s.nodes,
+      }));
     },
     removeTemplate: (name) => {
-      set({ editingTemplate: '' });
-      withTemplates(templates => templates.filter(t => t.name !== name));
-      // The configs that used it keep their node (and name) but lose their wires: they say "choose a template".
       set((s) => {
-        if (s.templates.length === 0 && s.nodes.length === 0) allowEmptySave = true;
+        const templates = s.templates.filter(t => t.name !== name);
+        const affected = new Set(s.nodes.filter(n => n.type === 'config' && (n.data as unknown as ConfigData).template === name).map(n => n.id));
+        // The configs that used it keep their node (and name) but lose their wires: they say "choose a template".
+        const nodes = s.nodes.map(n => (affected.has(n.id) ? { ...n, data: { ...n.data, template: '' } } : n));
+        if (templates.length === 0 && nodes.length === 0) allowEmptySave = true;
         return {
-          nodes: s.nodes.map(n => (n.type === 'config' && (n.data as unknown as ConfigData).template === name ? { ...n, data: { ...n.data, template: '' } } : n)),
-          edges: s.edges.filter(e => s.nodes.find(n => n.id === e.target && n.type === 'config' && (n.data as unknown as ConfigData).template === name) === undefined),
+          editingTemplate: s.editingTemplate === name ? '' : s.editingTemplate,
+          templates,
+          nodes,
+          edges: s.edges.filter(e => !affected.has(e.target)),
         };
       });
     },
@@ -302,6 +378,20 @@ export function useConfigsSync() {
     const timer = setTimeout(() => void load(), 2000);
     return () => clearTimeout(timer);
   }, [status, load]);
+
+  // Pick up edits made outside the UI (an editor, git, the CLI) unless there are unsaved changes here.
+  useEffect(() => {
+    if (status !== 'ready' && status !== 'invalid') return;
+    return watchConfigsFile((newRevision) => {
+      const current = useConfigsStore.getState();
+      if (current.saving || newRevision === current.revision) return;
+      if (isDirty(current)) {
+        useConfigsStore.setState({ conflict: true });
+        return;
+      }
+      void current.load();
+    });
+  }, [status]);
 
   // Write through to disk after a short pause, but never over a file that was changed underneath us.
   useEffect(() => {

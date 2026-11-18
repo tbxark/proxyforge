@@ -30,3 +30,10 @@ export const previewTemplate = (set: ConfigSet, template: string, refresh = fals
 
 /** Renders the configs and writes them to the output directory. */
 export const writeConfigs = (set: ConfigSet, refresh = false) => post<{ written: string[] }>('/api/configs/write', { state: set, refresh });
+
+/** Calls back with the configs file's new revision whenever it changes on disk. */
+export function watchConfigsFile(onRevision: (revision: string) => void): () => void {
+  const source = new EventSource('/api/configs/events');
+  source.onmessage = event => onRevision(String(event.data));
+  return () => source.close();
+}
