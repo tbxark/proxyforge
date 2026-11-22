@@ -48,6 +48,9 @@ type DeployedProxy struct {
 	Server    *ResolvedServer
 	Egress    Egress
 	Endpoints []*Endpoint
+	// Sets are the ids of the deploy sets this proxy reached this server through, nearest the proxy first. Empty when it
+	// is wired to the server directly.
+	Sets []string
 }
 
 type ServerSettings struct {
@@ -74,33 +77,62 @@ type NodeServers struct {
 	Servers []*ResolvedServer
 }
 
-// SubscriptionSource is one server feeding a subscription. All is true when the server is wired straight to it;
-// otherwise only the client nodes that fall into one of the Picks (the outputs of a split) are published.
-type SubscriptionSource struct {
-	Server *ResolvedServer
-	All    bool
-	Picks  []Pick
+// Route is a chain of split outputs, in the order they were wired: a node follows it when it falls into every one of them.
+type Route []Pick
+
+func (r Route) matches(proxy *DeployedProxy, endpoint *Endpoint) bool {
+	return slices.IndexFunc(r, func(p Pick) bool { return !p.matches(proxy, endpoint) }) < 0
 }
 
-// includes says whether the subscription takes one endpoint of a proxy.
-func (s SubscriptionSource) includes(proxy *DeployedProxy, endpoint *Endpoint) bool {
+// Supply says which nodes of one server reach a node (a split or a subscription): all of them when the server is wired
+// straight to it; otherwise the nodes that follow at least one of the Routes through splits.
+type Supply struct {
+	All    bool
+	Routes []Route
+}
+
+// includes says whether one endpoint of a proxy reaches the node.
+func (s Supply) includes(proxy *DeployedProxy, endpoint *Endpoint) bool {
 	if s.All {
 		return true
 	}
-	for _, pick := range s.Picks {
-		if pick.matches(proxy, endpoint) {
+	for _, route := range s.Routes {
+		if route.matches(proxy, endpoint) {
 			return true
 		}
 	}
 	return false
 }
 
+// Source is one server feeding a split or a subscription, and which of its nodes get through.
+type Source struct {
+	Server *ResolvedServer
+	Supply
+}
+
+// NodeSources lists what feeds a node (a split): its servers, and which of their nodes reach it.
+type NodeSources struct {
+	Node    *Node
+	Sources []Source
+}
+
+// HubInfo says what a deploy set or an exit set carries: how many proxies are wired into it (through any chain of sets),
+// and where it sends them: the servers it deploys to, or the exit it uses (empty: none, so direct).
+type HubInfo struct {
+	NodeID  string   `json:"nodeId"`
+	Proxies int      `json:"proxies"`
+	Targets []string `json:"targets"`
+}
+
 type Resolved struct {
 	Servers             []*ResolvedServer
 	Issues              []issue.Issue
 	RelayServers        []NodeServers
-	SubscriptionSources map[string][]SubscriptionSource
-	GroupServers        []NodeServers
+	SubscriptionSources map[string][]Source
+	SplitSources        []NodeSources
+	// DeploySets are the deploy set nodes, in canvas order: the outputs of a split by set.
+	DeploySets []*Node
+	Hubs       []HubInfo
 }
 
 var (
@@ -144,14 +176,18 @@ func (e Egress) Label() string {
 }
 
 // NodeName is the name of a client node: `服务器-出口-协议-端口`, e.g. `SG-Trojan-8400`, or `SG-ucloud-out-Trojan-8400`
-// when the traffic leaves through a relay (the exit is left out when it is direct). It is the same everywhere (sing-box,
-// Clash, Surge) and unique by construction: a server cannot run the same protocol twice on one port.
-func NodeName(serverName, exit, protocol string, port int) string {
+// when the traffic leaves through a relay (the exit is left out when it is direct). The protocol part is the proxy's own
+// label when it has one. It is the same everywhere (sing-box, Clash, Surge) and unique unless labels collide: a server
+// cannot run the same protocol twice on one port (a clash is reported when the subscriptions are built).
+func NodeName(serverName, exit string, data *ProxyData, port int) string {
 	if exit != "" {
 		serverName += "-" + exit
 	}
-	return fmt.Sprintf("%s-%s-%d", serverName, title(protocol), port)
+	return fmt.Sprintf("%s-%s-%d", serverName, cmp.Or(strings.TrimSpace(data.Label), title(data.Protocol)), port)
 }
+
+// NodeWeight is the sort weight of a client node: its server's weight plus its proxy's.
+func NodeWeight(server *ServerData, proxy *ProxyData) int { return server.Weight + proxy.Weight }
 
 // HostName turns the rule `{port}` on `sg.example.com` into `8400.sg.example.com`.
 func HostName(rule, base, protocol string, port int) string {
@@ -175,57 +211,7 @@ func isTLS(protocol string) bool {
 	return slices.Contains([]string{"trojan", "hysteria2", "anytls", "vless", "vmess", "tuic"}, protocol)
 }
 
-// connectionPoints are the handles each kind of node has (the web UI's HANDLE_TONES lists the same ones): a wire that
-// names any other handle goes nowhere. The outputs of a split node depend on its mode (see splitKey).
-var connectionPoints = map[Kind]struct{ in, out []string }{
-	KindProxy:        {out: []string{"deploy", "egress"}},
-	KindServer:       {in: []string{"in", "member"}, out: []string{"nodes"}},
-	KindDirect:       {in: []string{"in"}},
-	KindWarp:         {in: []string{"in"}},
-	KindRelay:        {in: []string{"in"}, out: []string{"members"}},
-	KindDeployHub:    {in: []string{"in"}, out: []string{"out"}},
-	KindExitHub:      {in: []string{"in"}, out: []string{"out"}},
-	KindSplit:        {in: []string{"in"}},
-	KindSubscription: {in: []string{"in"}},
-}
-
-func hasConnectionPoint(node *Node, output bool, handle string) bool {
-	if node.Type == KindSplit && output {
-		_, ok := splitKey(node, handle)
-		return ok
-	}
-	points := connectionPoints[node.Type]
-	if !output {
-		return slices.Contains(points.in, handle)
-	}
-	return slices.Contains(points.out, handle)
-}
-
 var validFormats = []string{"singbox", "clash", "surge"}
-
-func canConnect(from *Node, sourceHandle string, to *Node, targetHandle string) bool {
-	switch from.Type {
-	case KindProxy:
-		switch sourceHandle {
-		case "deploy":
-			return (to.Type == KindServer || to.Type == KindDeployHub) && targetHandle == "in"
-		case "egress":
-			return (to.Type == KindDirect || to.Type == KindWarp || to.Type == KindRelay || to.Type == KindExitHub) && targetHandle == "in"
-		}
-	case KindDeployHub:
-		return sourceHandle == "out" && to.Type == KindServer && targetHandle == "in"
-	case KindExitHub:
-		return sourceHandle == "out" && (to.Type == KindDirect || to.Type == KindWarp || to.Type == KindRelay) && targetHandle == "in"
-	case KindRelay:
-		return sourceHandle == "members" && to.Type == KindServer && targetHandle == "member"
-	case KindServer:
-		return sourceHandle == "nodes" && (to.Type == KindSubscription || to.Type == KindSplit) && targetHandle == "in"
-	case KindSplit:
-		_, ok := splitKey(from, sourceHandle)
-		return ok && to.Type == KindSubscription && targetHandle == "in"
-	}
-	return false
-}
 
 func validHostRule(rule, base string) bool {
 	for _, m := range placeholder.FindAllStringSubmatch(rule, -1) {
@@ -240,9 +226,15 @@ func validHostRule(rule, base string) bool {
 	return hostLabelRe.MatchString(first) && len(first) <= 63
 }
 
+// reach is a wire that ends at a target after passing through zero or more sets (their node ids).
+type reach struct {
+	Edge
+	Via []string
+}
+
 // Resolve turns the drawn graph into a plain per-server model: who runs what, on which ports, behind which exit.
 func Resolve(g *Graph) *Resolved {
-	r := &Resolved{SubscriptionSources: map[string][]SubscriptionSource{}}
+	r := &Resolved{SubscriptionSources: map[string][]Source{}, Hubs: []HubInfo{}}
 	report := func(level, nodeID, format string, args ...any) {
 		r.Issues = append(r.Issues, issue.Issue{Level: level, NodeID: nodeID, Message: fmt.Sprintf(format, args...)})
 	}
@@ -278,6 +270,16 @@ func Resolve(g *Graph) *Resolved {
 			continue
 		}
 		validEdges = append(validEdges, e)
+	}
+	// Deploy sets, exit sets and splits chain without limit, so they could be wired into a circle: such wires carry
+	// nothing and are dropped, after saying so.
+	if loops := loopNodes(validEdges); len(loops) > 0 {
+		for _, n := range g.Nodes {
+			if loops[n.ID] {
+				fail(n.ID, "This %s is wired back into itself through a chain of wires; remove one wire of the loop", n.Type)
+			}
+		}
+		validEdges = slices.DeleteFunc(validEdges, func(e Edge) bool { return loops[e.Source] && loops[e.Target] })
 	}
 	edgesFrom := func(id, handle string) []Edge {
 		var out []Edge
@@ -371,12 +373,16 @@ func Resolve(g *Graph) *Resolved {
 	}
 
 	// ---- proxies
+	hubProxies := map[string]map[string]bool{} // set node id -> the proxies wired into it, directly or through other sets
 	for _, node := range of(KindProxy) {
 		data := node.Proxy()
 		label := title(data.Protocol) + " node"
 		if !slices.Contains(clientProtocols, data.Protocol) && !IsLocal(data.Protocol) {
 			fail(node.ID, "Unknown protocol %q", data.Protocol)
 			continue
+		}
+		if strings.ContainsAny(data.Label, "\x00\r\n") {
+			fail(node.ID, "%s: the node name contains invalid characters", label)
 		}
 		if strings.ContainsAny(data.Dir, "\x00\r\n") {
 			fail(node.ID, "%s: the output directory contains invalid characters", label)
@@ -451,24 +457,39 @@ func Resolve(g *Graph) *Resolved {
 			}
 		}
 
-		// A wire may go straight to its target or through a deploy set / exit set, which passes it on (see HubData).
-		through := func(handle string, hub Kind) []Edge {
-			var out []Edge
-			for _, e := range edgesFrom(node.ID, handle) {
-				if target := byID[e.Target]; target != nil && target.Type == hub {
-					out = append(out, edgesFrom(target.ID, "out")...)
-				} else {
-					out = append(out, e)
+		// A wire may go straight to its target or through any number of deploy sets / exit sets, which pass it on (see HubData).
+		// Each result also says which sets it went through.
+		through := func(handle string, hub Kind) []reach {
+			var out []reach
+			var walk func(edges []Edge, via []string)
+			walk = func(edges []Edge, via []string) {
+				for _, e := range edges {
+					if target := byID[e.Target]; target != nil && target.Type == hub {
+						if hubProxies[target.ID] == nil {
+							hubProxies[target.ID] = map[string]bool{}
+						}
+						hubProxies[target.ID][node.ID] = true
+						walk(edgesFrom(target.ID, "out"), append(slices.Clone(via), target.ID))
+					} else {
+						out = append(out, reach{e, via})
+					}
 				}
 			}
+			walk(edgesFrom(node.ID, handle), nil)
 			return out
 		}
-		distinct := func(list []Edge) []Edge {
-			var out []Edge
+		// distinct keeps one wire per target; the sets of all the wires that led to it are joined.
+		distinct := func(list []reach) []reach {
+			var out []reach
 			seen := map[string]int{}
 			for _, e := range list {
 				if i, ok := seen[e.Target]; ok {
-					out[i] = e
+					out[i].Edge = e.Edge
+					for _, id := range e.Via {
+						if !slices.Contains(out[i].Via, id) {
+							out[i].Via = append(out[i].Via, id)
+						}
+					}
 				} else {
 					seen[e.Target] = len(out)
 					out = append(out, e)
@@ -497,7 +518,7 @@ func Resolve(g *Graph) *Resolved {
 			if server == nil {
 				continue
 			}
-			deployed := &DeployedProxy{Node: node, Data: data, Server: server, Egress: egress}
+			deployed := &DeployedProxy{Node: node, Data: data, Server: server, Egress: egress, Sets: slices.Clone(edge.Via)}
 			// Hosts and listeners are filled in below, once every proxy of the server is known.
 			for _, p := range ports {
 				if IsPort(p) {
@@ -506,6 +527,44 @@ func Resolve(g *Graph) *Resolved {
 			}
 			server.Proxies = append(server.Proxies, deployed)
 		}
+	}
+
+	// ---- what each deploy set and exit set carries
+	r.DeploySets = of(KindDeployHub)
+	for _, node := range g.Nodes {
+		if node.Type != KindDeployHub && node.Type != KindExitHub {
+			continue
+		}
+		info := HubInfo{NodeID: node.ID, Proxies: len(hubProxies[node.ID]), Targets: []string{}}
+		seen := map[string]bool{}
+		var walk func(id string)
+		walk = func(id string) {
+			for _, e := range edgesFrom(id, "out") {
+				target := byID[e.Target]
+				if target.Type == node.Type {
+					walk(target.ID)
+					continue
+				}
+				if seen[target.ID] {
+					continue
+				}
+				seen[target.ID] = true
+				switch target.Type {
+				case KindServer: // a paused server is not deployed to
+					if server := serverByNode[target.ID]; server != nil {
+						info.Targets = append(info.Targets, server.Data.Name)
+					}
+				case KindDirect:
+					info.Targets = append(info.Targets, "Direct")
+				case KindWarp:
+					info.Targets = append(info.Targets, "WARP")
+				case KindRelay:
+					info.Targets = append(info.Targets, target.Relay().Name)
+				}
+			}
+		}
+		walk(node.ID)
+		r.Hubs = append(r.Hubs, info)
 	}
 
 	// ---- host names, listeners, port conflicts
@@ -581,7 +640,7 @@ func Resolve(g *Graph) *Resolved {
 
 	// ---- relays and subscriptions
 	for _, node := range of(KindRelay) {
-		// The group points at the servers whose nodes make it up (its `members` output -> a server's `member` input).
+		// The exit group points at the servers whose nodes make it up (its `members` output -> a server's `member` input).
 		var members []*ResolvedServer
 		for _, e := range edgesFrom(node.ID, "members") {
 			if server := serverByNode[e.Target]; server != nil {
@@ -591,13 +650,13 @@ func Resolve(g *Graph) *Resolved {
 		r.RelayServers = append(r.RelayServers, NodeServers{node, members})
 		data := node.Relay()
 		if strings.TrimSpace(data.Name) == "" || !containerRe.MatchString(data.Name) {
-			fail(node.ID, "Relay name %q must be a simple tag such as ucloud-out", data.Name)
+			fail(node.ID, "Exit group name %q must be a simple tag such as ucloud-out", data.Name)
 		}
 		if data.Name == "direct-out" || data.Name == "warp-out" {
 			fail(node.ID, "%q is reserved", data.Name)
 		}
 		if data.Mode != "urltest" && data.Mode != "selector" {
-			fail(node.ID, "Relay mode %q must be \"urltest\" or \"selector\"", data.Mode)
+			fail(node.ID, "Exit group mode %q must be \"urltest\" or \"selector\"", data.Mode)
 		}
 		if len(data.Protocols) == 0 {
 			fail(node.ID, "Pick at least one protocol")
@@ -609,13 +668,13 @@ func Resolve(g *Graph) *Resolved {
 			}
 		}
 		if len(edgesTo(node.ID, "in")) == 0 {
-			warn(node.ID, "No node uses this relay as its exit")
+			warn(node.ID, "No node uses this exit group as its exit")
 		}
 		if len(members) == 0 {
 			if len(edgesFrom(node.ID, "members")) == 0 {
-				fail(node.ID, "Connect the servers whose nodes make up this group")
+				fail(node.ID, "Connect the servers whose nodes make up this exit group")
 			} else {
-				fail(node.ID, "All member servers of this group are disabled")
+				fail(node.ID, "All member servers of this exit group are disabled")
 			}
 		}
 	}
@@ -634,7 +693,61 @@ func Resolve(g *Graph) *Resolved {
 		}
 	}
 
-	groupServers := map[string][]*ResolvedServer{}
+	// What reaches a node's input, per server: a server wired straight in gives all its nodes; a split gives the nodes
+	// that fall into the output that was wired, out of whatever reaches that split in turn. Splits chain without limit,
+	// and loops were dropped above, so this ends.
+	feeds := map[string][]Source{}
+	var feedOf func(id string) []Source
+	feedOf = func(id string) []Source {
+		if sources, ok := feeds[id]; ok {
+			return sources
+		}
+		supplies := map[*ResolvedServer]*Supply{}
+		supply := func(server *ResolvedServer) *Supply {
+			if supplies[server] == nil {
+				supplies[server] = &Supply{}
+			}
+			return supplies[server]
+		}
+		for _, e := range edgesTo(id, "in") {
+			source := byID[e.Source]
+			switch source.Type {
+			case KindServer:
+				if server := serverByNode[source.ID]; server != nil {
+					*supply(server) = Supply{All: true}
+				}
+			case KindSplit:
+				key, ok := splitKey(source, e.SourceHandle)
+				if !ok {
+					continue // reported above: the wire names an output the split does not have
+				}
+				step := Pick{Splitter: source.Split().splitter(), Key: key}
+				for _, upstream := range feedOf(source.ID) {
+					current := supply(upstream.Server)
+					if current.All {
+						continue
+					}
+					if upstream.All {
+						current.Routes = append(current.Routes, Route{step})
+						continue
+					}
+					for _, route := range upstream.Routes {
+						current.Routes = append(current.Routes, append(slices.Clone(route), step))
+					}
+				}
+			}
+		}
+		// Keep canvas order so the output is stable regardless of the order the wires were drawn in.
+		sources := []Source{}
+		for _, server := range r.Servers {
+			if s := supplies[server]; s != nil {
+				sources = append(sources, Source{Server: server, Supply: *s})
+			}
+		}
+		feeds[id] = sources
+		return sources
+	}
+
 	for _, node := range of(KindSplit) {
 		splitter := node.Split().splitter()
 		if !slices.Contains(splitModes, splitter.Mode) {
@@ -659,24 +772,12 @@ func Resolve(g *Graph) *Resolved {
 				warn(node.ID, "Add a rule: until then every node goes to Other")
 			}
 		}
-		wired := map[*ResolvedServer]bool{}
-		for _, e := range edgesTo(node.ID, "in") {
-			if server := serverByNode[e.Source]; server != nil {
-				wired[server] = true
-			}
-		}
-		var servers []*ResolvedServer
-		for _, s := range r.Servers {
-			if wired[s] {
-				servers = append(servers, s)
-			}
-		}
-		groupServers[node.ID] = servers
-		r.GroupServers = append(r.GroupServers, NodeServers{node, servers})
+		sources := feedOf(node.ID)
+		r.SplitSources = append(r.SplitSources, NodeSources{node, sources})
 		if len(edgesTo(node.ID, "in")) == 0 {
-			warn(node.ID, "Connect the servers whose nodes this group should split")
-		} else if len(wired) == 0 {
-			warn(node.ID, "All servers connected to this group are disabled")
+			warn(node.ID, "Connect the servers whose nodes this split should divide")
+		} else if len(sources) == 0 {
+			warn(node.ID, "All servers connected to this split are disabled")
 		}
 		used := false
 		for _, e := range validEdges {
@@ -686,7 +787,7 @@ func Resolve(g *Graph) *Resolved {
 			}
 		}
 		if !used {
-			warn(node.ID, "Connect one of the exits to a subscription")
+			warn(node.ID, "Connect one of its outputs to a subscription")
 		}
 	}
 
@@ -697,7 +798,7 @@ func Resolve(g *Graph) *Resolved {
 			fail(node.ID, "The output directory contains invalid characters")
 		}
 		if !groupNameRe.MatchString(data.Group) {
-			fail(node.ID, "Group name %q must start with a letter, digit or \"_\" and contain only letters, digits, \"_\", \"-\" and \".\"", data.Group)
+			fail(node.ID, "File name %q must start with a letter, digit or \"_\" and contain only letters, digits, \"_\", \"-\" and \".\"", data.Group)
 		}
 		if groups[data.Group] {
 			fail(node.ID, "Another subscription is also named %q", data.Group)
@@ -721,50 +822,13 @@ func Resolve(g *Graph) *Resolved {
 				}
 			}
 		}
-		// A server wired directly contributes everything; through a split, only what falls into the wired output. Both can be mixed.
-		type contribution struct {
-			all   bool
-			picks []Pick
-		}
-		contributions := map[*ResolvedServer]*contribution{}
-		for _, e := range edgesTo(node.ID, "in") {
-			source := byID[e.Source]
-			if source == nil {
-				continue
-			}
-			if source.Type == KindServer {
-				if server := serverByNode[source.ID]; server != nil {
-					contributions[server] = &contribution{all: true}
-				}
-			} else if source.Type == KindSplit {
-				key, ok := splitKey(source, e.SourceHandle)
-				if !ok {
-					continue // reported above: the wire names an output the split does not have
-				}
-				for _, server := range groupServers[source.ID] {
-					current := contributions[server]
-					if current == nil {
-						current = &contribution{}
-						contributions[server] = current
-					}
-					if !current.all {
-						current.picks = append(current.picks, Pick{Splitter: source.Split().splitter(), Key: key})
-					}
-				}
-			}
-		}
-		// Keep canvas order so the output is stable regardless of the order the wires were drawn in.
-		sources := []SubscriptionSource{}
-		for _, server := range r.Servers {
-			if c := contributions[server]; c != nil {
-				sources = append(sources, SubscriptionSource{Server: server, All: c.all, Picks: c.picks})
-			}
-		}
+		// A server wired directly contributes everything; through splits, only what falls into the wired outputs. Both can be mixed.
+		sources := feedOf(node.ID)
 		r.SubscriptionSources[node.ID] = sources
 		wired := len(edgesTo(node.ID, "in"))
-		if len(contributions) == 0 && len(data.Extra) == 0 {
+		if len(sources) == 0 && len(data.Extra) == 0 {
 			if wired == 0 {
-				warn(node.ID, "Connect the servers (or a group) whose nodes this subscription should contain")
+				warn(node.ID, "Connect the servers (or a split) whose nodes this subscription should contain")
 			} else {
 				warn(node.ID, "All servers connected to this subscription are disabled")
 			}

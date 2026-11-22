@@ -2,7 +2,7 @@ import type { NodeProps } from '@xyflow/react';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { ArrowRightToLine, Rocket, Cloud, Combine, Dices, Network, Rss, Server, ShieldCheck, Split, Waypoints } from 'lucide-react';
+import { ArrowRightToLine, Boxes, Rocket, Cloud, Dices, GitMerge, Network, Rss, Server, Split, SquareDashed, Waypoints } from 'lucide-react';
 import { Button } from '@/shared/ui/button';
 import { Input, Textarea } from '@/shared/ui/input';
 import { Select } from '@/shared/ui/select';
@@ -143,14 +143,14 @@ export function ProxyNode({ id, data, selected }: NodeProps) {
     <NodeShell
       id={id}
       title={isLocal ? `Local inbound (${d.protocol})` : `${protoTitle} proxy`}
-      subtitle={isLocal ? `127.0.0.1:${d.ports}` : `Client node: server-${protoTitle}-port`}
+      subtitle={isLocal ? `127.0.0.1:${d.ports}` : `Client node: server-${d.label?.trim() || protoTitle}-port`}
       icon={<Network />}
       kind="proxy"
       selected={selected}
       width={320}
       outputs={[
         { id: 'deploy', label: 'Deploy to server', tone: handleTone('proxy', 'out', 'deploy') },
-        { id: 'egress', label: 'Egress (default direct)', tone: handleTone('proxy', 'out', 'egress') },
+        { id: 'egress', label: 'Exit (default direct)', tone: handleTone('proxy', 'out', 'egress') },
       ]}
     >
       <div className="grid grid-cols-[1fr_1.1fr] gap-2.5">
@@ -161,6 +161,16 @@ export function ProxyNode({ id, data, selected }: NodeProps) {
           <PortsInput value={d.ports} onCommit={value => update({ ports: value })} />
         </Field>
       </div>
+      {!isLocal && (
+        <div className="grid grid-cols-[1.3fr_0.7fr] gap-2.5">
+          <Field label="Node name" hint="Replaces the protocol in client node names: server-name-port">
+            <Input value={d.label ?? ''} placeholder={protoTitle} spellCheck={false} onChange={e => update({ label: e.target.value })} />
+          </Field>
+          <Field label="Weight" hint="Added to the server's weight; heavier nodes come first. May be negative">
+            <IntInput value={d.weight ?? 0} allowNegative onChange={weight => update({ weight })} />
+          </Field>
+        </div>
+      )}
       {usesUUID(d.protocol) && (
         <Field label="UUID">
           <div className="flex gap-1.5">
@@ -491,15 +501,15 @@ export function DirectNode({ id, selected }: NodeProps) {
   return (
     <NodeShell
       id={id}
-      title="Direct egress"
+      title="Direct exit"
       subtitle="Connects out directly from the server"
       icon={<ArrowRightToLine />}
       kind="direct"
       selected={selected}
       width={260}
-      inputs={[{ id: 'in', label: 'Proxies using this egress', tone: handleTone('direct', 'in', 'in') }]}
+      inputs={[{ id: 'in', label: 'Proxies using this exit', tone: handleTone('direct', 'in', 'in') }]}
     >
-      <p className="text-[11px] leading-snug text-muted-foreground">No other proxy in between. Proxies with no egress connected are direct by default; connecting here just makes that explicit, for use in sets and splits.</p>
+      <p className="text-[11px] leading-snug text-muted-foreground">No other proxy in between. Proxies with no exit connected are direct by default; connecting here just makes that explicit, for use in sets and splits.</p>
     </NodeShell>
   );
 }
@@ -508,7 +518,7 @@ export function WarpNode({ id, data, selected }: NodeProps) {
   const d = data as unknown as WarpData;
   const update = useUpdate<WarpData>(id);
   return (
-    <NodeShell id={id} title="WARP egress" subtitle="socks5" icon={<Cloud />} kind="warp" selected={selected} width={260} inputs={[{ id: 'in', label: 'Proxies using this egress', tone: handleTone('warp', 'in', 'in') }]}>
+    <NodeShell id={id} title="WARP exit" subtitle="socks5" icon={<Cloud />} kind="warp" selected={selected} width={260} inputs={[{ id: 'in', label: 'Proxies using this exit', tone: handleTone('warp', 'in', 'in') }]}>
       <div className="grid grid-cols-[1fr_88px] gap-2.5">
         <Field label="Address">
           <Input className="font-mono" value={d.host} onChange={e => update({ host: e.target.value })} />
@@ -542,10 +552,10 @@ export function RelayNode({ id, data, selected }: NodeProps) {
       kind="relay"
       selected={selected}
       width={290}
-      inputs={[{ id: 'in', label: 'Proxies using this egress', tone: handleTone('relay', 'in', 'in') }]}
+      inputs={[{ id: 'in', label: 'Proxies using this exit', tone: handleTone('relay', 'in', 'in') }]}
       outputs={[{ id: 'members', label: 'Member servers', tone: handleTone('relay', 'out', 'members') }]}
     >
-      <Field label="Outbound tag" hint="Name used when routing to this egress">
+      <Field label="Outbound tag" hint="Name used when routing to this exit group">
         <Input className="font-mono" value={d.name} spellCheck={false} onChange={e => update({ name: e.target.value })} />
       </Field>
       <Field label="Selection">
@@ -583,30 +593,32 @@ export function RelayNode({ id, data, selected }: NodeProps) {
 
 // ---------------------------------------------------------------- deploy sets and exit sets
 
+/** What the backend says a deploy set or exit set carries (how many proxies reach it, and where it sends them); a stable reference, or undefined until the first compile. */
+function useHub(id: string) {
+  return useResultStore(s => s.result.hubs.find(h => h.nodeId === id));
+}
+
 /** Many proxies share one deployment: connect the proxies' "deploy" to the set, and the set to the servers. */
 export function DeployHubNode({ id, data, selected }: NodeProps) {
   const d = data as unknown as HubData;
   const update = useUpdate<HubData>(id);
-  const [proxies = 0, servers = 0] = useGraphStore(useShallow(s => [
-    s.edges.filter(e => e.target === id).length,
-    s.edges.filter(e => e.source === id).length,
-  ]));
+  const info = useHub(id);
   return (
     <NodeShell
       id={id}
       title={d.name || 'Deploy set'}
       subtitle="Proxies deployed together to the servers below"
-      icon={<Combine />}
+      icon={<Boxes />}
       kind="deployHub"
       selected={selected}
       width={260}
-      inputs={[{ id: 'in', label: `Proxies · ${proxies}`, tone: handleTone('deployHub', 'in', 'in') }]}
-      outputs={[{ id: 'out', label: `Deploy to servers · ${servers}`, tone: handleTone('deployHub', 'out', 'out') }]}
+      inputs={[{ id: 'in', label: info ? `Proxies · ${info.proxies}` : 'Proxies', tone: handleTone('deployHub', 'in', 'in') }]}
+      outputs={[{ id: 'out', label: info ? `Deploy to servers · ${info.targets.length}` : 'Deploy to servers', tone: handleTone('deployHub', 'out', 'out') }]}
     >
       <Field label="Name (optional)">
         <Input value={d.name} placeholder="Deploy set" onChange={e => update({ name: e.target.value })} />
       </Field>
-      <p className="text-[11px] leading-snug text-muted-foreground">Connect proxies’ “Deploy” output here, and connect the set to servers: every proxy in the set deploys to those servers.</p>
+      <p className="text-[11px] leading-snug text-muted-foreground">Connect proxies’ “Deploy” output here, and connect the set to servers: every proxy in the set deploys to those servers. Sets can be chained into other deploy sets.</p>
     </NodeShell>
   );
 }
@@ -615,26 +627,23 @@ export function DeployHubNode({ id, data, selected }: NodeProps) {
 export function ExitHubNode({ id, data, selected }: NodeProps) {
   const d = data as unknown as HubData;
   const update = useUpdate<HubData>(id);
-  const [proxies = 0, exits = 0] = useGraphStore(useShallow(s => [
-    s.edges.filter(e => e.target === id).length,
-    s.edges.filter(e => e.source === id).length,
-  ]));
+  const info = useHub(id);
   return (
     <NodeShell
       id={id}
       title={d.name || 'Exit set'}
-      subtitle="Proxies that share one egress"
-      icon={<Combine />}
+      subtitle="Proxies that share one exit"
+      icon={<GitMerge />}
       kind="exitHub"
       selected={selected}
       width={260}
-      inputs={[{ id: 'in', label: `Proxies · ${proxies}`, tone: handleTone('exitHub', 'in', 'in') }]}
-      outputs={[{ id: 'out', label: exits > 0 ? 'Egress · connected' : 'Egress · not connected (default direct)', tone: handleTone('exitHub', 'out', 'out') }]}
+      inputs={[{ id: 'in', label: info ? `Proxies · ${info.proxies}` : 'Proxies', tone: handleTone('exitHub', 'in', 'in') }]}
+      outputs={[{ id: 'out', label: !info ? 'Exit' : info.targets.length > 0 ? `Exit · ${info.targets.join(', ')}` : 'Exit · not connected (default direct)', tone: handleTone('exitHub', 'out', 'out') }]}
     >
       <Field label="Name (optional)">
         <Input value={d.name} placeholder="Exit set" onChange={e => update({ name: e.target.value })} />
       </Field>
-      <p className="text-[11px] leading-snug text-muted-foreground">Connect proxies’ “Egress” output here, and connect the set to Direct / WARP / exit group. Proxies that go direct need no egress connection.</p>
+      <p className="text-[11px] leading-snug text-muted-foreground">Connect proxies’ “Exit” output here, and connect the set to Direct / WARP / exit group (or to another exit set). Proxies that go direct need no exit connection.</p>
     </NodeShell>
   );
 }
@@ -662,20 +671,33 @@ function useExits(): Array<{ key: string; label: string }> {
 
 const SPLIT_MODE_OPTIONS = SPLIT_MODES.map(value => ({ value, label: SPLIT_MODE_LABELS[value] }));
 
+/** Every deploy set in this graph, as outputs of a split by set. Strings, for the same reason as useExits. */
+function useDeploySets(): Array<{ key: string; label: string }> {
+  const rows = useGraphStore(useShallow(s => s.nodes
+    .filter(n => n.type === 'deployHub')
+    .map(n => `${n.id}\t${(n.data as unknown as HubData).name?.trim() || 'Deploy set'}`)));
+  return rows.map((row) => {
+    const [key = '', label = ''] = row.split('\t');
+    return { key, label };
+  });
+}
+
 const SPLIT_HINTS: Record<SplitMode, string> = {
-  exit: 'One output per exit. Connect the exits you need to a “Client subscription”, which then contains only the nodes going through that exit. Unconnected outputs are not published.',
+  exit: 'One output per exit. Connect the exits you need to a “Client subscription” (or to another split to divide them further), which then contains only the nodes going through that exit. Unconnected outputs are not published.',
   protocol: 'One output per protocol. Connect the ones you need to a subscription.',
   transport: 'One output for TCP and one for UDP. Snell and Shadowsocks listen on both, so they are in both.',
   port: 'Each rule is an output; Other takes the nodes no rule matches. A node goes to the first rule that matches its port.',
+  set: 'One output per deploy set, for the proxies deployed through it (a proxy in a chain of sets is in each of them). Proxies wired to a server without a set are in “No deploy set”.',
   name: 'Each rule is an output; Other takes the rest. Patterns use * and ? and match the client node name (e.g. HK-*). A node goes to the first rule that matches.',
 };
 
 /** The outputs a split of this mode has, as the canvas draws them (the backend's preview has the same keys). */
-function splitOutputs(mode: SplitMode, rules: string[], exits: Array<{ key: string; label: string }>): Array<{ key: string; label: string }> {
+function splitOutputs(mode: SplitMode, rules: string[], exits: Array<{ key: string; label: string }>, sets: Array<{ key: string; label: string }>): Array<{ key: string; label: string }> {
   switch (mode) {
     case 'exit': return exits;
     case 'protocol': return CLIENT_PROTOCOLS.map(protocol => ({ key: protocol, label: PROTOCOL_TITLES[protocol] }));
     case 'transport': return [{ key: 'tcp', label: 'TCP' }, { key: 'udp', label: 'UDP' }];
+    case 'set': return [...sets, { key: '', label: 'No deploy set' }];
     default: return [...new Set(rules)].map(rule => ({ key: rule, label: rule })).concat({ key: '', label: 'Other' });
   }
 }
@@ -707,18 +729,25 @@ export function SplitNode({ id, data, selected }: NodeProps) {
   const mode = d.mode ?? 'exit';
   const rules = d.rules ?? [];
   const exits = useExits();
-  const outputs = splitOutputs(mode, rules, exits);
-  const info = useResultStore(s => s.result.groups.find(g => g.nodeId === id)); // a stable reference (or undefined)
+  const sets = useDeploySets();
+  const outputs = splitOutputs(mode, rules, exits, sets);
+  const info = useResultStore(s => s.result.splits.find(g => g.nodeId === id)); // a stable reference (or undefined)
   const counted = (key: string) => info?.outputs.find(o => o.key === key)?.nodes ?? 0;
+  // What feeds this split: servers, or the outputs of other splits.
   const servers = useGraphStore(useShallow(s => s.edges.filter(e => e.target === id).map((e) => {
-    const server = s.nodes.find(n => n.id === e.source)?.data as unknown as ServerData | undefined;
+    const from = s.nodes.find(n => n.id === e.source);
+    if (from?.type === 'split') {
+      const upstream = from.data as unknown as SplitData;
+      return upstream.name || 'Split';
+    }
+    const server = from?.data as unknown as ServerData | undefined;
     return `${server?.name || '?'}${server?.enabled === false ? ' (disabled)' : ''}`;
   })));
   const modeLabel = SPLIT_MODE_LABELS[mode].toLowerCase();
   return (
     <NodeShell
       id={id}
-      title={d.name || `Split by ${modeLabel}`}
+      title={d.name || 'Split'}
       subtitle={`Splits the nodes of connected servers by ${modeLabel}`}
       icon={<Split />}
       kind="split"
@@ -732,7 +761,7 @@ export function SplitNode({ id, data, selected }: NodeProps) {
       }))}
     >
       <Field label="Name (optional)">
-        <Input value={d.name} placeholder={`Split by ${modeLabel}`} onChange={e => update({ name: e.target.value })} />
+        <Input value={d.name} placeholder="Split" onChange={e => update({ name: e.target.value })} />
       </Field>
       <Field label="Divide by">
         <Select value={mode} options={SPLIT_MODE_OPTIONS} onValueChange={m => update({ mode: m })} />
@@ -743,7 +772,7 @@ export function SplitNode({ id, data, selected }: NodeProps) {
         </Field>
       )}
       <p className="text-[11px] leading-snug text-muted-foreground">
-        {servers.length === 0 ? 'Connect servers first.' : <>From <span className="font-mono text-foreground/80">{servers.join(' ')}</span>.</>} {SPLIT_HINTS[mode]}
+        {servers.length === 0 ? 'Connect servers (or another split) first.' : <>From <span className="font-mono text-foreground/80">{servers.join(' ')}</span>.</>} {SPLIT_HINTS[mode]}
       </p>
       {info && (
         <Advanced title="Preview: the nodes in each output">
@@ -827,7 +856,7 @@ export function SubscriptionNode({ id, data, selected }: NodeProps) {
   })))));
   return (
     <NodeShell id={id} title="Client subscription" subtitle={d.group} icon={<Rss />} kind="subscription" selected={selected} width={290} inputs={[{ id: 'in', label: 'Client nodes', tone: handleTone('subscription', 'in', 'in') }]}>
-      <Field label="Group name" hint="Output file, e.g. client/sing-box/<group>.json">
+      <Field label="File name" hint="Output file, e.g. client/sing-box/<name>.json">
         <Input className="font-mono" value={d.group} spellCheck={false} onChange={e => update({ group: e.target.value })} />
       </Field>
       <p className="-mt-1 text-[11px] leading-snug text-muted-foreground">
@@ -904,15 +933,15 @@ export const NODE_TYPES = {
 };
 
 export const NODE_META = {
-  proxy: { label: 'Proxy', icon: ShieldCheck, hint: 'trojan / hysteria2 / anytls / snell / vless / vmess / shadowsocks / tuic' },
+  proxy: { label: 'Proxy', icon: Network, hint: 'trojan / hysteria2 / anytls / snell / vless / vmess / shadowsocks / tuic' },
   server: { label: 'Server', icon: Server, hint: 'IP + domain or wildcard domain' },
-  direct: { label: 'Direct egress', icon: ArrowRightToLine, hint: 'Connects out directly from the server' },
-  warp: { label: 'WARP egress', icon: Cloud, hint: 'socks5 egress' },
-  relay: { label: 'Exit group', icon: Waypoints, hint: 'Uses nodes from other servers as egress' },
-  deployHub: { label: 'Deploy set', icon: Combine, hint: 'Several proxies deploy together to some servers' },
-  exitHub: { label: 'Exit set', icon: Combine, hint: 'Several proxies share one egress' },
-  split: { label: 'Split', icon: Split, hint: 'Splits nodes by exit, protocol, transport, port, or name' },
-  frame: { label: 'Group', icon: Split, hint: 'Box for tidying the canvas' },
+  direct: { label: 'Direct exit', icon: ArrowRightToLine, hint: 'Connects out directly from the server' },
+  warp: { label: 'WARP exit', icon: Cloud, hint: 'socks5 exit' },
+  relay: { label: 'Exit group', icon: Waypoints, hint: 'Uses nodes from other servers as its exit' },
+  deployHub: { label: 'Deploy set', icon: Boxes, hint: 'Several proxies deploy together to some servers' },
+  exitHub: { label: 'Exit set', icon: GitMerge, hint: 'Several proxies share one exit' },
+  split: { label: 'Split', icon: Split, hint: 'Splits nodes by exit, protocol, transport, port, name, or deploy set' },
+  frame: { label: 'Frame', icon: SquareDashed, hint: 'Box for tidying the canvas' },
   subscription: { label: 'Client subscription', icon: Rss, hint: 'Server → subscription file' },
 } as const;
 

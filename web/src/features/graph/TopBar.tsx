@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useReactFlow } from '@xyflow/react';
-import { AlertTriangle, CheckCircle2, Ellipsis, Redo2, Undo2, ChevronDown, Download, FileJson, FlaskConical, Grid3x3, Loader2, Plus, Rocket, SlidersHorizontal, Trash2, Upload } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Ellipsis, Redo2, Undo2, ChevronDown, Download, FileJson, Grid3x3, Loader2, Plus, Rocket, SlidersHorizontal, Trash2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppHeader } from '@/shared/layout/AppHeader.tsx';
 import type { InspectorTabDef } from '@/shared/layout/AppHeader.tsx';
@@ -9,7 +9,7 @@ import { Button } from '@/shared/ui/button';
 import { ConfirmDialog } from '@/shared/ui/confirm-dialog.tsx';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu';
 import type { Graph, NodeKind } from '@/features/graph/model/index.ts';
-import { fetchSample, importGraph as parseImported } from '@/features/graph/api.ts';
+import { importGraph as parseImported } from '@/features/graph/api.ts';
 import { downloadBlob, pickTextFile } from '@/shared/lib/files.ts';
 import { MOD, SHIFT_KEY, SHIFT_MOD } from '@/shared/lib/shortcuts.ts';
 import { toGraph, useGraphStore } from '@/features/graph/store/graph.ts';
@@ -19,6 +19,8 @@ import type { InspectorTab } from '@/features/graph/store/ui.ts';
 import { useResultStore } from '@/features/graph/store/result.ts';
 import type { Backend, SyncState } from '@/features/graph/store/sync.ts';
 import { ADD_GROUPS, NODE_META } from '@/features/graph/nodes/nodes.tsx';
+import { lookOf } from '@/features/graph/nodes/categories.ts';
+import { cn } from '@/shared/lib/utils';
 
 const SYNC_LABEL: Record<SyncState, string> = {
   saved: 'Saved',
@@ -111,7 +113,7 @@ export function TopBar({ deployRunning, backend, sync, onReplace, onClear }: Pro
         <DropdownMenuTrigger asChild>
           <Button size="sm"><Plus />Add node<ChevronDown className="opacity-70" /></Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-64">
+        <DropdownMenuContent align="end" className="w-72">
           {ADD_GROUPS.map((group, index) => (
             <div key={group.title}>
               {index > 0 && <DropdownMenuSeparator />}
@@ -119,10 +121,14 @@ export function TopBar({ deployRunning, backend, sync, onReplace, onClear }: Pro
               {group.kinds.map((kind) => {
                 const meta = NODE_META[kind];
                 return (
-                  <DropdownMenuItem key={kind} onSelect={() => add(kind)}>
-                    <meta.icon />
-                    <span className="flex-1">{meta.label}</span>
-                    <span className="text-[11px] text-muted-foreground">{meta.hint}</span>
+                  <DropdownMenuItem key={kind} onSelect={() => add(kind)} className="py-2">
+                    <span className={cn('flex size-7 shrink-0 items-center justify-center rounded-lg border border-border [&_svg]:text-current!', lookOf(kind).accent)}>
+                      <meta.icon />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block whitespace-nowrap text-xs font-medium text-foreground">{meta.label}</span>
+                      <span className="block text-[11px] leading-snug text-muted-foreground">{meta.hint}</span>
+                    </span>
                   </DropdownMenuItem>
                 );
               })}
@@ -158,7 +164,6 @@ export function TopBar({ deployRunning, backend, sync, onReplace, onClear }: Pro
       <DropdownMenuContent align="start" className="w-64">
         <DropdownMenuItem onSelect={() => void importGraph()}><Upload />Import JSON</DropdownMenuItem>
         <DropdownMenuItem onSelect={exportGraph}><Download />Export JSON</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => void fetchSample().then(onReplace, error => toast.error(`Failed to load sample: ${error instanceof Error ? error.message : String(error)}`))}><FlaskConical />Load sample</DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuLabel>Canvas shortcuts</DropdownMenuLabel>
         {SHORTCUTS.map(([keys, action]) => (

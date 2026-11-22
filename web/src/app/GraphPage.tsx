@@ -3,7 +3,6 @@ import { toast } from 'sonner';
 import { Loader2, Workflow } from 'lucide-react';
 import { DeployPanel } from '@/features/deploy/DeployPanel.tsx';
 import { useJobStore } from '@/features/deploy/store.ts';
-import { fetchSample } from '@/features/graph/api.ts';
 import { AlignToolbar } from '@/features/graph/canvas/AlignToolbar.tsx';
 import { GraphCanvas } from '@/features/graph/canvas/GraphCanvas.tsx';
 import { FilesPanel, IssuesPanel } from '@/features/graph/panels/OutputPanel.tsx';
@@ -145,10 +144,9 @@ export function GraphPage({ active = true }: { active?: boolean }) {
                 <div className="flex size-10 items-center justify-center rounded-xl bg-primary/15 text-primary"><Workflow className="size-5" /></div>
                 <h2 className="text-sm font-semibold">Get started</h2>
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  Load the sample to explore, or use “Add node” to connect a proxy to a server and the server to a subscription. Open Output to preview the generated files.
+                  Use “Add node” to connect a proxy to a server and the server to a subscription. Open Output to preview the generated files.
                 </p>
-                <p className="text-xs leading-relaxed text-muted-foreground">Replace sample addresses and passwords before use. For deployment, configure an SSH alias and preview the changes first.</p>
-                <Button size="sm" onClick={() => void fetchSample().then(sync.replaceGraph, error => toast.error(`Failed to load sample: ${error instanceof Error ? error.message : String(error)}`))}>Load sample</Button>
+                <p className="text-xs leading-relaxed text-muted-foreground">For deployment, configure an SSH alias and preview the changes first.</p>
               </div>
             </div>
           )}

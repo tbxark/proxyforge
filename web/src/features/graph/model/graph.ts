@@ -48,6 +48,10 @@ export interface ProxyData {
   options?: JsonObject;
   /** Include this node in the client subscriptions of the servers it runs on. */
   publish: boolean;
+  /** Added to the weight of the server it runs on to order its client nodes in every list; may be negative. Omitted is 0. */
+  weight?: number;
+  /** Replaces the protocol part of its client node names (`SG-<label>-8400` instead of `SG-Trojan-8400`). Empty uses the protocol. */
+  label?: string;
   /** Base name of the files written for this node (`proxy/<format>/<name>`); empty uses the protocol and ports. */
   name?: string;
   /** Client formats its client nodes are also written in. Empty writes none. */
@@ -63,7 +67,7 @@ export interface ServerData {
   enabled: boolean;
   /** Short name, used in client node names and file paths, e.g. "US". */
   name: string;
-  /** Orders the server's nodes in every client list: the heavier server comes first; equal weights sort by name. */
+  /** Orders the server's nodes in every client list; a node's weight is this plus its proxy's. The heavier node comes first; ties sort by server, then node name. */
   weight: number;
   ip: string;
   /**
@@ -118,8 +122,9 @@ export interface RelayData {
  *  transport  tcp and udp (snell and shadowsocks listen on both, so they are in both)
  *  port       rules: port numbers or ranges, e.g. 443 or 8000-8999; the first matching rule wins
  *  name       rules: glob patterns on the client node name, e.g. HK-*; the first matching rule wins
+ *  set        one output per deploy set (a proxy is in every set it went through), and `other` for those in none
  */
-export const SPLIT_MODES = ['exit', 'protocol', 'transport', 'port', 'name'] as const;
+export const SPLIT_MODES = ['exit', 'protocol', 'transport', 'port', 'name', 'set'] as const;
 export type SplitMode = (typeof SPLIT_MODES)[number];
 export const SPLIT_MODE_LABELS: Record<SplitMode, string> = {
   exit: 'Exit',
@@ -127,6 +132,7 @@ export const SPLIT_MODE_LABELS: Record<SplitMode, string> = {
   transport: 'TCP / UDP',
   port: 'Port rules',
   name: 'Name rules',
+  set: 'Deploy set',
 };
 
 export interface SplitData {
@@ -175,7 +181,7 @@ export function splitWireKept(data: unknown, handle: string): boolean {
 export const CATEGORIES = ['proxy', 'server', 'exit', 'output'] as const;
 export type Category = (typeof CATEGORIES)[number];
 
-export const CATEGORY_LABELS: Record<Category, string> = { proxy: 'Proxy', server: 'Server', exit: 'Egress', output: 'Output' };
+export const CATEGORY_LABELS: Record<Category, string> = { proxy: 'Proxy', server: 'Server', exit: 'Exit', output: 'Output' };
 
 export const CATEGORY_OF: Record<Exclude<NodeKind, 'frame'>, Category> = {
   proxy: 'proxy',
@@ -330,36 +336,43 @@ export function newNode<K extends NodeKind>(kind: K, position = { x: 0, y: 0 }, 
 }
 
 /**
- * The colour of every connection point. A wire may only join two points of the same colour, and a colour means one job
- * only, so this table is the one place colours are defined (the canvas, the wires and the tests all read it).
- *  sky     a proxy is deployed on a server
- *  amber   a proxy uses an exit (WARP or an exit group)
- *  rose    an exit group is made of a server's nodes
- *  violet  a server's nodes go to clients (subscriptions, splits)
+ * The colour of every connection point, and the only thing that decides what may be wired to what: an output joins an
+ * input of the same colour, and any such pair may be joined. The four colours are the four card categories (nodes/categories.ts
+ * paints them), so a wire says what kind of thing it passes along:
+ *  proxy   a proxy is deployed on a server (proxy or deploy set -> server or deploy set)
+ *  exit    a proxy leaves through an exit (proxy or exit set -> direct, WARP, exit group or exit set)
+ *  server  an exit group is made of a server's nodes (exit group -> server)
+ *  output  a server's nodes go on to clients (server or split -> split or subscription)
+ * A deploy set, an exit set and a split have an input and an output of the same colour, so any number of them chain.
  */
-export type Tone = 'sky' | 'amber' | 'rose' | 'violet';
+export type Tone = Category;
 
-// The Go backend keeps the same list of connection points (connectionPoints in internal/graph/resolve.go) to warn about wires that name any other one; change both together.
+// The Go backend keeps the same list of connection points (connectionPoints in internal/graph/wires.go) to warn about wires that name any other one; change both together.
 const HANDLE_TONES: Record<NodeKind, { in: Record<string, Tone>; out: Record<string, Tone> }> = {
-  proxy: { in: {}, out: { deploy: 'sky', egress: 'amber' } },
-  server: { in: { in: 'sky', member: 'rose' }, out: { nodes: 'violet' } },
-  direct: { in: { in: 'amber' }, out: {} },
-  warp: { in: { in: 'amber' }, out: {} },
-  relay: { in: { in: 'amber' }, out: { members: 'rose' } },
-  // A deploy set passes the deployment on (blue in, blue out); an exit set passes the exit on (amber in, amber out).
-  deployHub: { in: { in: 'sky' }, out: { out: 'sky' } },
-  exitHub: { in: { in: 'amber' }, out: { out: 'amber' } },
-  // A group's exits are still a server's nodes, only narrowed to one exit, so they flow like the server's own output.
-  split: { in: { in: 'violet' }, out: { '*': 'violet' } },
+  proxy: { in: {}, out: { deploy: 'proxy', egress: 'exit' } },
+  server: { in: { in: 'proxy', member: 'server' }, out: { nodes: 'output' } },
+  direct: { in: { in: 'exit' }, out: {} },
+  warp: { in: { in: 'exit' }, out: {} },
+  relay: { in: { in: 'exit' }, out: { members: 'server' } },
+  deployHub: { in: { in: 'proxy' }, out: { out: 'proxy' } },
+  exitHub: { in: { in: 'exit' }, out: { out: 'exit' } },
+  // Whatever a split outputs is still a server's nodes on their way to clients, only narrowed, so it can feed another split.
+  split: { in: { in: 'output' }, out: { '*': 'output' } },
   // A frame only tidies the canvas: no connection points at all.
   frame: { in: {}, out: {} },
-  subscription: { in: { in: 'violet' }, out: {} },
+  subscription: { in: { in: 'output' }, out: {} },
 };
 
-export function handleTone(kind: NodeKind, direction: 'in' | 'out', handle: string): Tone {
+/** The colour of a connection point, or undefined when the node has no such point. */
+function pointTone(kind: NodeKind, direction: 'in' | 'out', handle: string, data?: unknown): Tone | undefined {
   const table = HANDLE_TONES[kind][direction];
-  // `*` stands for every output of a split: they all have a colon in them (`<mode>:<key>`).
-  const tone = table[handle] ?? (handle.includes(':') ? table['*'] : undefined);
+  // `*` stands for every output of a split: they all have a colon in them (`<mode>:<key>`), and only those of its current mode exist.
+  if (kind === 'split' && direction === 'out') return isSplitOutput(data ?? {}, handle) ? table['*'] : undefined;
+  return table[handle];
+}
+
+export function handleTone(kind: NodeKind, direction: 'in' | 'out', handle: string): Tone {
+  const tone = HANDLE_TONES[kind][direction][handle] ?? (kind === 'split' && direction === 'out' && handle.includes(':') ? HANDLE_TONES.split.out['*'] : undefined);
   if (!tone) throw new Error(`${kind} has no ${direction} handle "${handle}"`);
   return tone;
 }
@@ -369,28 +382,28 @@ export function handleIds(kind: NodeKind, direction: 'in' | 'out'): string[] {
   return Object.keys(HANDLE_TONES[kind][direction]).map(id => (id === '*' ? splitHandle('exit', 'direct') : id));
 }
 
-/** Which handle pairs may be connected. */
+/** Whether an output may be wired to an input: the two points have the same colour. (Wiring a node to itself, or into a loop, is the store's call: see wouldLoop.) */
 export function canConnect(
   source: Pick<GraphNode, 'type' | 'data'>,
   sourceHandle: string,
   target: Pick<GraphNode, 'type'>,
   targetHandle: string,
 ): boolean {
-  const into = (kind: NodeKind, handle: string) => target.type === kind && targetHandle === handle;
-  switch (source.type) {
-    case 'proxy':
-      if (sourceHandle === 'deploy') return into('server', 'in') || into('deployHub', 'in');
-      if (sourceHandle === 'egress') return into('direct', 'in') || into('warp', 'in') || into('relay', 'in') || into('exitHub', 'in');
-      return false;
-    case 'deployHub': return sourceHandle === 'out' && into('server', 'in');
-    case 'exitHub': return sourceHandle === 'out' && (into('direct', 'in') || into('warp', 'in') || into('relay', 'in'));
-    // An exit group points at the servers whose nodes make it up.
-    case 'relay': return sourceHandle === 'members' && into('server', 'member');
-    case 'server':
-      if (sourceHandle === 'nodes') return into('subscription', 'in') || into('split', 'in');
-      return false;
-    // A split hands over the nodes of one output, e.g. `exit:direct`, `protocol:trojan` or `port:8400`.
-    case 'split': return isSplitOutput(source.data, sourceHandle) && into('subscription', 'in');
-    default: return false;
+  const out = pointTone(source.type, 'out', sourceHandle, source.data);
+  return out !== undefined && out === pointTone(target.type, 'in', targetHandle);
+}
+
+/** Whether a wire from `source` to `target` would close a circle: the target already leads back to the source. Deploy sets, exit sets and splits chain without limit, but not into themselves. */
+export function wouldLoop(edges: ReadonlyArray<Pick<GraphEdge, 'source' | 'target'>>, source: string, target: string): boolean {
+  if (source === target) return true;
+  const seen = new Set<string>();
+  const stack = [target];
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (id === source) return true;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    for (const e of edges) if (e.source === id) stack.push(e.target);
   }
+  return false;
 }

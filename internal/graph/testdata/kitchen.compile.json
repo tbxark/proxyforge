@@ -638,7 +638,30 @@
       ]
     }
   ],
-  "groups": [
+  "hubs": [
+    {
+      "nodeId": "deployHub-19",
+      "proxies": 2,
+      "targets": [
+        "US"
+      ]
+    },
+    {
+      "nodeId": "deployHub-20",
+      "proxies": 0,
+      "targets": [
+        "HK"
+      ]
+    },
+    {
+      "nodeId": "exitHub-21",
+      "proxies": 2,
+      "targets": [
+        "sel-out"
+      ]
+    }
+  ],
+  "splits": [
     {
       "nodeId": "split-26",
       "mode": "exit",

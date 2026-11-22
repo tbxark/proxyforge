@@ -60,6 +60,10 @@ type ProxyData struct {
 	Publish bool   `json:"publish"`
 	// Options are extra native sing-box inbound fields (advanced).
 	Options jsonobj.Obj `json:"options,omitempty"`
+	// Weight is added to the weight of the server it runs on to order its client nodes in every list; it may be negative.
+	Weight int `json:"weight,omitempty"`
+	// Label replaces the protocol part of its client node names (`SG-<label>-8400` instead of `SG-Trojan-8400`). Empty uses the protocol.
+	Label string `json:"label,omitempty"`
 	// Name names this proxy's client files (`proxy/<format>/<name>.<ext>`); empty uses the protocol and ports.
 	Name string `json:"name,omitempty"`
 	// Formats are the client formats (singbox, clash, surge) its client nodes are also written in. Empty writes none.
@@ -74,7 +78,7 @@ type ServerData struct {
 	// Enabled off keeps the configuration but pauses the server: nothing is generated, deployed or published for it.
 	Enabled bool   `json:"enabled"`
 	Name    string `json:"name"`
-	// Weight orders the server's nodes in every client list: the heavier server comes first. Equal weights sort by name.
+	// Weight orders the server's nodes in every client list; each node's weight is this plus its proxy's. The heavier node comes first.
 	Weight int    `json:"weight"`
 	IP     string `json:"ip"`
 	Domain string `json:"domain"`
@@ -173,6 +177,7 @@ func (n *Node) Warp() *WarpData                 { return n.Data.(*WarpData) }
 func (n *Node) Relay() *RelayData               { return n.Data.(*RelayData) }
 func (n *Node) Subscription() *SubscriptionData { return n.Data.(*SubscriptionData) }
 func (n *Node) Split() *SplitData               { return n.Data.(*SplitData) }
+func (n *Node) Hub() *HubData                   { return n.Data.(*HubData) }
 
 type Edge struct {
 	ID           string `json:"id"`

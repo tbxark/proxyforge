@@ -2,29 +2,30 @@ import { applyEdgeChanges, applyNodeChanges } from '@xyflow/react';
 import type { Connection, Edge, EdgeChange, Node, NodeChange } from '@xyflow/react';
 import { create } from 'zustand';
 import { toast } from 'sonner';
-import { canConnect, handleTone, newId, newNode, splitModeOf, splitWireKept } from '@/features/graph/model/index.ts';
+import { canConnect, handleTone, newId, newNode, splitModeOf, splitWireKept, wouldLoop } from '@/features/graph/model/index.ts';
 import type { FrameData, Tone } from '@/features/graph/model/index.ts';
+import { CATEGORY_LOOK } from '@/features/graph/nodes/categories.ts';
 import { absolutePosition, fitFrames, framesIn, frameStyle, groupNodes, groupableCategories, toggleFrame, ungroupFrames } from './frames.ts';
 import type { Graph, GraphNode, NodeKind } from '@/features/graph/model/index.ts';
 
 export type FlowNode = Node<Record<string, unknown>>;
 
-const STROKE: Record<Tone, string> = { sky: '#38bdf8', amber: '#fbbf24', rose: '#fb7185', violet: '#a78bfa' };
+const DEFAULT_TONE: Tone = 'output';
 
 /** The colour of the connection point a wire leaves from. A hand-edited file can name a handle that does not exist; such a wire is drawn in the default colour instead of breaking the canvas. */
 function toneOf(kind: NodeKind | undefined, handle: string | null | undefined): Tone {
-  if (!kind) return 'violet';
+  if (!kind) return DEFAULT_TONE;
   try {
     return handleTone(kind, 'out', handle ?? '');
   } catch {
-    return 'violet';
+    return DEFAULT_TONE;
   }
 }
 
 /** A wire takes the colour of the connection points it joins; the ends always match (see handleTone). */
 function styleEdge(edge: Edge, nodes: FlowNode[]): Edge {
   const tone = toneOf(nodes.find(n => n.id === edge.source)?.type as NodeKind | undefined, edge.sourceHandle);
-  return { ...edge, type: 'default', animated: tone === 'amber', style: { stroke: STROKE[tone] } };
+  return { ...edge, type: 'default', animated: tone === 'exit', style: { stroke: CATEGORY_LOOK[tone].minimap } };
 }
 
 /** Adds one wire. A node leaves through one exit only, so a new exit wire replaces the old one. */
@@ -41,13 +42,14 @@ function connect(edges: Edge[], connection: Connection, nodes: FlowNode[]): Edge
 
 /**
  * Wires must end at nodes that exist. A split's `exit:warp:<id>` / `exit:relay:<id>` outputs also disappear with their
- * exit node, and a frame's exit wire disappears with the frame, so those wires must too.
+ * exit node, and its `set:<id>` outputs with their deploy set, and a frame's exit wire disappears with the frame, so those wires must too.
  */
 function pruneDangling(nodes: FlowNode[], edges: Edge[]): Edge[] {
   const ids = new Set(nodes.map(n => n.id));
   const kept = edges.filter((e) => {
     if (!ids.has(e.source) || !ids.has(e.target)) return false;
     const handle = e.sourceHandle ?? '';
+    if (handle.startsWith('set:')) return handle === 'set:' || ids.has(handle.slice('set:'.length));
     if (!handle.startsWith('exit:')) return true;
     const exitNode = handle.split(':')[2];
     return exitNode === undefined || ids.has(exitNode);
@@ -203,7 +205,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   group: () => set((state) => {
     const ids = new Set(state.nodes.filter(n => n.selected).map(n => n.id));
     if (groupableCategories(state.nodes, ids).size > 1) {
-      toast.error('Only cards of the same type can be grouped', { description: 'The selected cards are of different types (Proxy / Server / Egress / Output).' });
+      toast.error('Only cards of the same type can be grouped', { description: 'The selected cards are of different types (Proxy / Server / Exit / Output).' });
       return state;
     }
     const nodes = groupNodes(state.nodes, ids, newId('frame', state.nodes.map(n => n.id)));
@@ -250,6 +252,8 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     const source = nodes.find(n => n.id === connection.source);
     const target = nodes.find(n => n.id === connection.target);
     if (!source || !target || source.id === target.id) return false;
+    // Deploy sets, exit sets and splits chain without limit, but never into a circle.
+    if (wouldLoop(get().edges, source.id, target.id)) return false;
     return canConnect(
       { type: source.type as NodeKind, data: source.data as never },
       connection.sourceHandle ?? '',

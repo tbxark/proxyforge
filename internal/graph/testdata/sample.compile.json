@@ -211,6 +211,7 @@
     }
   ],
   "relays": [],
-  "groups": [],
+  "hubs": [],
+  "splits": [],
   "writes": []
 }

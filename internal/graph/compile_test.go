@@ -523,7 +523,7 @@ func TestSplitGivesEachSubscriptionOnlyTheNodesOfItsExit(t *testing.T) {
 	if !strings.Contains(file(t, r, "client/sing-box/warp.json"), "SG-WARP-AnyTLS-8500") || strings.Contains(file(t, r, "client/sing-box/warp.json"), "Trojan") {
 		t.Error("warp subscription")
 	}
-	eq(t, outputNodes(r.Groups[0]), map[string]int{"direct": 2, "warp:" + warp.ID: 2}) // for the canvas
+	eq(t, outputNodes(r.Splits[0]), map[string]int{"direct": 2, "warp:" + warp.ID: 2}) // for the canvas
 }
 
 func TestANodeWiredBothDirectlyAndThroughASplitIsPublishedOnce(t *testing.T) {
@@ -609,7 +609,7 @@ func TestAGroupDropsPausedMemberServersAndSaysSoWhenNoneIsLeft(t *testing.T) {
 	p := prx(b, "trojan", "x", "7000")
 	b.Link(p, "deploy", a, "in").Link(p, "egress", relay, "in")
 	far.Data.(*ServerData).Enabled = false
-	if r := Compile(b.Graph()); !hasIssue(r, "error", "All member servers of this group are disabled") {
+	if r := Compile(b.Graph()); !hasIssue(r, "error", "All member servers of this exit group are disabled") {
 		t.Errorf("issues = %v", r.Issues)
 	}
 }
@@ -957,7 +957,7 @@ func TestCanConnectAndAdditionalResolveValidations(t *testing.T) {
 		`Unknown protocol "bogus"`,
 		`unknown output format "toml"`,
 		"output directory contains invalid characters",
-		`Relay mode "invalid"`,
+		`Exit group mode "invalid"`,
 		`Unknown protocol "unknownproto"`,
 		`Unknown output format "yamlz"`,
 		`Unknown protocol "nope"`,
@@ -968,7 +968,7 @@ func TestCanConnectAndAdditionalResolveValidations(t *testing.T) {
 	}
 	for _, want := range []string{
 		"cannot be connected; it is ignored",
-		"Connect one of the exits to a subscription",
+		"Connect one of its outputs to a subscription",
 	} {
 		if !hasIssue(r, "warning", want) {
 			t.Errorf("missing warning containing %q; got %+v", want, r.Issues)
@@ -1000,7 +1000,7 @@ func TestTrojanRelayMemberOmitsTCPOnlyNetworkAndGroupNamesRejectLeadingDotsOrDas
 	for _, bad := range []string{".", "..", ".hidden", "-flag"} {
 		gb := &Builder{}
 		gb.Add(KindSubscription, func(d any) { d.(*SubscriptionData).Group = bad })
-		if gr := Compile(gb.Graph()); !hasIssue(gr, "error", "Group name") {
+		if gr := Compile(gb.Graph()); !hasIssue(gr, "error", "File name") {
 			t.Errorf("group name %q should fail validation, got %+v", bad, gr.Issues)
 		}
 	}

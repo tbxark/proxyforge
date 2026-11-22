@@ -55,10 +55,3 @@ export async function secret(kind: string): Promise<string> {
   return body.value;
 }
 
-export async function fetchSample(): Promise<Graph> {
-  const response = await fetch('/api/sample');
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const data = await readJson<Graph>(response);
-  if (!data) throw new Error('Invalid JSON response');
-  return data;
-}

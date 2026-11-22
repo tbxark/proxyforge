@@ -15,8 +15,9 @@ import (
 type ClientNode struct {
 	Name       string `json:"name"`
 	ServerName string `json:"serverName"`
-	Weight     int    `json:"weight"`
-	Protocol   string `json:"protocol"`
+	// Weight is the server's weight plus its proxy's; the heavier node comes first.
+	Weight   int    `json:"weight"`
+	Protocol string `json:"protocol"`
 	// Host is the address the client dials; SNI the TLS server name (unused by snell).
 	Host     string `json:"host"`
 	Port     int    `json:"port"`
@@ -36,8 +37,8 @@ type ClientNode struct {
 	BlockQuic  string `json:"blockQuic,omitempty"`
 }
 
-// sortClientNodes puts a client list in the order it is shown: heavier servers first, then by server name, then by node
-// name, so the nodes of one server stay together.
+// sortClientNodes puts a client list in the order it is shown: heavier nodes first (server weight + proxy weight), then by
+// server name, then by node name.
 func sortClientNodes(nodes []ClientNode) {
 	slices.SortFunc(nodes, func(a, b ClientNode) int {
 		return cmp.Or(cmp.Compare(b.Weight, a.Weight), cmp.Compare(a.ServerName, b.ServerName), cmp.Compare(a.Name, b.Name))

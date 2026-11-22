@@ -65,7 +65,9 @@ export interface CompileResult {
   publicPorts: Array<{ server: string; ports: string[] }>;
   relays: Array<{ nodeId: string; members: Array<{ server: string; nodes: number }> }>;
   /** What each split node's outputs hold: the handle to wire, a label, and the client nodes that fall into it. */
-  groups: Array<{ nodeId: string; mode: SplitMode; outputs: Array<{ key: string; handle: string; label: string; nodes: number; names: string[] }> }>;
+  /** What each deploy set and exit set carries: how many proxies reach it, and the servers (or exit) it sends them to. */
+  hubs: Array<{ nodeId: string; proxies: number; targets: string[] }>;
+  splits: Array<{ nodeId: string; mode: SplitMode; outputs: Array<{ key: string; handle: string; label: string; nodes: number; names: string[] }> }>;
   /** Files that output nodes with a directory also put on disk. */
   writes: Array<{ nodeId: string; dir: string; name: string; source: string }>;
 }

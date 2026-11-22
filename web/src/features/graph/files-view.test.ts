@@ -3,7 +3,7 @@ import type { CompileResult } from '@/features/graph/model/index.ts';
 import { describeFiles } from './files-view.ts';
 
 const result = (files: string[], writes: CompileResult['writes'] = []): CompileResult => ({
-  issues: [], files: files.map(path => ({ path, content: '' })), nodes: [], deployments: [], publicPorts: [], relays: [], groups: [], writes,
+  issues: [], files: files.map(path => ({ path, content: '' })), nodes: [], deployments: [], publicPorts: [], relays: [], hubs: [], splits: [], writes,
 });
 
 describe('describeFiles', () => {

@@ -63,8 +63,10 @@ type CompileResult struct {
 	PublicPorts []ServerPorts `json:"publicPorts"`
 	// Relays says how many nodes each member server contributes to each exit group.
 	Relays []RelayInfo `json:"relays"`
-	// Groups previews each split node: the outputs (handles) and the client nodes that fall into each.
-	Groups []SplitInfo `json:"groups"`
+	// Hubs says what each deploy set and exit set carries.
+	Hubs []HubInfo `json:"hubs"`
+	// Splits previews each split node: the outputs (handles) and the client nodes that fall into each.
+	Splits []SplitInfo `json:"splits"`
 	// Writes lists the files to put on disk for output nodes that have a directory.
 	Writes []FileWrite `json:"writes"`
 	// Subscriptions is what each subscription node publishes, by group: the input of the client profile templates.
@@ -82,7 +84,7 @@ func (r *CompileResult) HasErrors() bool { return issue.HasErrors(r.Issues) }
 
 // endpointName is the client node name of one port of a proxy.
 func endpointName(proxy *DeployedProxy, endpoint *Endpoint) string {
-	return NodeName(proxy.Server.Data.Name, proxy.Egress.Label(), proxy.Data.Protocol, endpoint.Port)
+	return NodeName(proxy.Server.Data.Name, proxy.Egress.Label(), proxy.Data, endpoint.Port)
 }
 
 func clientNode(proxy *DeployedProxy, endpoint *Endpoint) ClientNode {
@@ -101,7 +103,7 @@ func clientNode(proxy *DeployedProxy, endpoint *Endpoint) ClientNode {
 	return ClientNode{
 		Name:       endpointName(proxy, endpoint),
 		ServerName: proxy.Server.Data.Name,
-		Weight:     proxy.Server.Data.Weight,
+		Weight:     NodeWeight(proxy.Server.Data, proxy.Data),
 		Protocol:   proxy.Data.Protocol,
 		Host:       endpoint.Host,
 		Port:       endpoint.Port,
@@ -213,11 +215,11 @@ func Compile(g *Graph) *CompileResult {
 	deployments := []Deployment{}
 	publicPorts := []ServerPorts{}
 	relays := []RelayInfo{}
-	groups := []SplitInfo{}
+	splits := []SplitInfo{}
 	writes := []FileWrite{}
 
-	for _, entry := range r.GroupServers {
-		groups = append(groups, splitPreview(entry.Node, entry.Servers))
+	for _, entry := range r.SplitSources {
+		splits = append(splits, splitPreview(entry.Node, entry.Sources, r.DeploySets))
 	}
 	for _, entry := range r.RelayServers {
 		counts := map[string]int{}
@@ -278,7 +280,7 @@ func Compile(g *Graph) *CompileResult {
 		sources := r.SubscriptionSources[sub.ID]
 		for _, source := range sources {
 			server := source.Server
-			// A node reached through several wires (the server and a group) is still published once: each server is one source.
+			// A node reached through several wires (the server and a split) is still published once: each server is one source.
 			published := 0
 			for _, deployed := range server.Proxies {
 				if !publishable(deployed) || !slices.Contains(data.Protocols, deployed.Data.Protocol) {
@@ -308,7 +310,7 @@ func Compile(g *Graph) *CompileResult {
 			}
 		}
 		if len(groupNodes) == 0 && len(data.Extra) == 0 && len(sources) > 0 {
-			issues = append(issues, issue.Issue{Level: "warning", NodeID: sub.ID, Message: "No node matches what is connected to this subscription (check the exit the group output stands for)"})
+			issues = append(issues, issue.Issue{Level: "warning", NodeID: sub.ID, Message: "No node matches what is connected to this subscription (check what the split output it is wired to stands for)"})
 		}
 		for i, extra := range data.Extra {
 			if strings.TrimSpace(extra.Name) == "" {
@@ -407,7 +409,7 @@ func Compile(g *Graph) *CompileResult {
 	files = append(files, proxyFiles...)
 
 	if issue.HasErrors(issues) {
-		return &CompileResult{Issues: issues, Files: []GeneratedFile{}, Nodes: []ClientNode{}, Deployments: []Deployment{}, PublicPorts: []ServerPorts{}, Relays: relays, Groups: groups, Writes: []FileWrite{}}
+		return &CompileResult{Issues: issues, Files: []GeneratedFile{}, Nodes: []ClientNode{}, Deployments: []Deployment{}, PublicPorts: []ServerPorts{}, Relays: relays, Hubs: r.Hubs, Splits: splits, Writes: []FileWrite{}}
 	}
-	return &CompileResult{Issues: issues, Files: files, Nodes: nodes, Deployments: deployments, PublicPorts: publicPorts, Relays: relays, Groups: groups, Writes: writes, Subscriptions: subscriptions}
+	return &CompileResult{Issues: issues, Files: files, Nodes: nodes, Deployments: deployments, PublicPorts: publicPorts, Relays: relays, Hubs: r.Hubs, Splits: splits, Writes: writes, Subscriptions: subscriptions}
 }

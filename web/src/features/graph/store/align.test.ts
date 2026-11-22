@@ -67,4 +67,19 @@ describe('graph store: wires of a group follow its exits', () => {
     useGraphStore.getState().removeNode(relay.id);
     expect(useGraphStore.getState().edges.map(e => e.sourceHandle)).toEqual(['nodes', 'exit:direct']);
   });
+
+  it('drops a split-by-set output wire when its deploy set is deleted', async () => {
+    const { GraphBuilder } = await import('@/features/graph/test-builder.ts');
+    const { useGraphStore } = await import('./graph.ts');
+    const b = new GraphBuilder();
+    const server = b.add('server', { name: 'A', domain: 'a.example.com' });
+    const hub = b.add('deployHub');
+    const split = b.add('split', { mode: 'set' });
+    const sub = b.add('subscription', { group: 's' });
+    b.link(server, 'nodes', split, 'in').link(split, 'set:', sub, 'in').link(split, `set:${hub.id}`, sub, 'in');
+    useGraphStore.getState().setGraph(b.graph());
+    expect(useGraphStore.getState().edges.length).toBe(3);
+    useGraphStore.getState().removeNode(hub.id);
+    expect(useGraphStore.getState().edges.map(e => e.sourceHandle)).toEqual(['nodes', 'set:']);
+  });
 });

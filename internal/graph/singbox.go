@@ -235,7 +235,7 @@ func buildSingbox(server *ResolvedServer, r *Resolved) (jsonobj.Obj, []buildErro
 			tags = append(tags, tag)
 		}
 		if len(tags) == 0 {
-			errs = append(errs, buildError{node.ID, fmt.Sprintf("Group %q has no members for %s: connect servers that run %s nodes", data.Name, server.Data.Name, strings.Join(data.Protocols, "/"))})
+			errs = append(errs, buildError{node.ID, fmt.Sprintf("Exit group %q has no members for %s: connect servers that run %s nodes", data.Name, server.Data.Name, strings.Join(data.Protocols, "/"))})
 		}
 		if data.Mode == "selector" {
 			selector := jsonobj.O("type", "selector", "tag", data.Name, "outbounds", tags)

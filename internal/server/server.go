@@ -90,7 +90,6 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("POST /api/parse", s.parse)
 	mux.HandleFunc("POST /api/write", s.writeFiles)
 	mux.HandleFunc("POST /api/generate", s.generate)
-	mux.HandleFunc("GET /api/sample", s.sample)
 	mux.HandleFunc("GET /api/secret", s.secret)
 	mux.HandleFunc("GET /api/configs", s.getConfigs)
 	mux.HandleFunc("PUT /api/configs", s.putConfigs)
@@ -394,10 +393,6 @@ func (s *server) parse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	send(w, http.StatusOK, g)
-}
-
-func (s *server) sample(w http.ResponseWriter, r *http.Request) {
-	send(w, http.StatusOK, graph.Sample())
 }
 
 // secret makes a random credential for the node form: a UUID (kind=uuid) or a shadowsocks key (kind=<cipher>).

@@ -16,9 +16,10 @@ const (
 	SplitTransport = "transport" // tcp and udp; a port on both (snell, shadowsocks) is in both outputs
 	SplitPort      = "port"      // rules: port numbers or ranges such as 443 or 8000-8999; the first match wins
 	SplitName      = "name"      // rules: glob patterns on the client node name, e.g. HK-*; the first match wins
+	SplitSet       = "set"       // the deploy sets the proxy was deployed through; a node in several sets is in several outputs, one in none is in `other`
 )
 
-var splitModes = []string{SplitExit, SplitProtocol, SplitTransport, SplitPort, SplitName}
+var splitModes = []string{SplitExit, SplitProtocol, SplitTransport, SplitPort, SplitName, SplitSet}
 
 var portRulePattern = regexp.MustCompile(`^(\d{1,5})(?:-(\d{1,5}))?$`)
 
@@ -59,6 +60,11 @@ func (s Splitter) keys(proxy *DeployedProxy, endpoint *Endpoint, name string) []
 		return []string{proxy.Data.Protocol}
 	case SplitTransport:
 		return TransportsOf(proxy.Data.Protocol)
+	case SplitSet:
+		if len(proxy.Sets) == 0 {
+			return []string{""}
+		}
+		return proxy.Sets
 	case SplitPort:
 		for _, rule := range s.Rules {
 			if lo, hi, ok := parsePortRule(rule); ok && endpoint.Port >= lo && endpoint.Port <= hi {
@@ -96,8 +102,8 @@ func (p Pick) matches(proxy *DeployedProxy, endpoint *Endpoint) bool {
 	return slices.Contains(p.keys(proxy, endpoint, endpointName(proxy, endpoint)), p.Key)
 }
 
-// GroupOutput is one output of a split node: the nodes that fall into it, and how many.
-type GroupOutput struct {
+// SplitOutput is one output of a split node: the nodes that fall into it, and how many.
+type SplitOutput struct {
 	Key    string   `json:"key"`
 	Handle string   `json:"handle"`
 	Label  string   `json:"label"`
@@ -109,7 +115,7 @@ type GroupOutput struct {
 type SplitInfo struct {
 	NodeID  string        `json:"nodeId"`
 	Mode    string        `json:"mode"`
-	Outputs []GroupOutput `json:"outputs"`
+	Outputs []SplitOutput `json:"outputs"`
 }
 
 // outputLabel names an output for people: the exit, the protocol, or the rule itself.
@@ -124,6 +130,11 @@ func outputLabel(mode, key string, egress Egress) string {
 		return title(key)
 	case SplitTransport:
 		return strings.ToUpper(key)
+	case SplitSet:
+		if key == "" {
+			return "No deploy set"
+		}
+		return "Deploy set"
 	}
 	if key == "" {
 		return "Other"
@@ -131,18 +142,26 @@ func outputLabel(mode, key string, egress Egress) string {
 	return key
 }
 
-// splitPreview says what every output of a split node holds, from the servers wired into it. Rule outputs are listed
+// splitPreview says what every output of a split node holds, from what reaches it (servers, or the outputs of splits before it). Rule outputs are listed
 // in rule order, then Other; protocol and transport outputs are always listed; exit outputs appear when a node uses them.
-func splitPreview(node *Node, servers []*ResolvedServer) SplitInfo {
+func splitPreview(node *Node, sources []Source, sets []*Node) SplitInfo {
 	splitter := node.Split().splitter()
-	info := SplitInfo{NodeID: node.ID, Mode: splitter.Mode, Outputs: []GroupOutput{}}
+	info := SplitInfo{NodeID: node.ID, Mode: splitter.Mode, Outputs: []SplitOutput{}}
 	index := map[string]int{}
+	setNames := map[string]string{} // deploy set id -> its name, for the labels of a split by set
+	for _, set := range sets {
+		setNames[set.ID] = strings.TrimSpace(set.Hub().Name)
+	}
 	output := func(key string, egress Egress) int {
 		if i, ok := index[key]; ok {
 			return i
 		}
 		index[key] = len(info.Outputs)
-		info.Outputs = append(info.Outputs, GroupOutput{Key: key, Handle: splitter.Mode + ":" + key, Label: outputLabel(splitter.Mode, key, egress), Names: []string{}})
+		label := outputLabel(splitter.Mode, key, egress)
+		if name := setNames[key]; splitter.Mode == SplitSet && name != "" {
+			label = name
+		}
+		info.Outputs = append(info.Outputs, SplitOutput{Key: key, Handle: splitter.Mode + ":" + key, Label: label, Names: []string{}})
 		return len(info.Outputs) - 1
 	}
 	switch {
@@ -158,14 +177,22 @@ func splitPreview(node *Node, servers []*ResolvedServer) SplitInfo {
 	case splitter.Mode == SplitTransport:
 		output("tcp", Egress{})
 		output("udp", Egress{})
+	case splitter.Mode == SplitSet:
+		for _, set := range sets {
+			output(set.ID, Egress{})
+		}
+		output("", Egress{})
 	}
 	members := map[int][]ClientNode{}
-	for _, server := range servers {
-		for _, proxy := range server.Proxies {
+	for _, source := range sources {
+		for _, proxy := range source.Server.Proxies {
 			if !publishable(proxy) {
 				continue
 			}
 			for _, endpoint := range proxy.Endpoints {
+				if !source.includes(proxy, endpoint) {
+					continue
+				}
 				client := clientNode(proxy, endpoint)
 				for _, key := range splitter.keys(proxy, endpoint, client.Name) {
 					i := output(key, proxy.Egress)

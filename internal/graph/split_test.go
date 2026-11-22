@@ -48,7 +48,7 @@ func TestSplitByProtocolPublishesOnlyThatProtocol(t *testing.T) {
 	}
 	eq(t, clientNames(sortedNodes(t, r, "trojans")), []string{"HK-Trojan-8400"})
 	eq(t, clientNames(sortedNodes(t, r, "tuics")), []string{"SG-TUIC-9500"})
-	eq(t, outputNodes(r.Groups[0]), map[string]int{"trojan": 1, "hysteria2": 1, "anytls": 0, "snell": 1, "vless": 1, "vmess": 0, "shadowsocks": 1, "tuic": 1})
+	eq(t, outputNodes(r.Splits[0]), map[string]int{"trojan": 1, "hysteria2": 1, "anytls": 0, "snell": 1, "vless": 1, "vmess": 0, "shadowsocks": 1, "tuic": 1})
 }
 
 func TestSplitByTransportPutsSnellAndShadowsocksInBoth(t *testing.T) {
@@ -56,7 +56,7 @@ func TestSplitByTransportPutsSnellAndShadowsocksInBoth(t *testing.T) {
 	split := splitOf(b, hk, sg, SplitTransport)
 	b.Link(split, "transport:udp", subscriptionNamed(b, "udp"), "in")
 	r := Compile(b.Graph())
-	eq(t, outputNodes(r.Groups[0]), map[string]int{"tcp": 4, "udp": 4}) // tcp: trojan, snell, vless, shadowsocks; udp: snell, shadowsocks, hysteria2, tuic
+	eq(t, outputNodes(r.Splits[0]), map[string]int{"tcp": 4, "udp": 4}) // tcp: trojan, snell, vless, shadowsocks; udp: snell, shadowsocks, hysteria2, tuic
 	eq(t, clientNames(sortedNodes(t, r, "udp")), []string{"HK-Shadowsocks-8700", "HK-Snell-8300", "SG-Hysteria2-9400", "SG-TUIC-9500"})
 }
 
@@ -68,13 +68,13 @@ func TestSplitByPortRulesGivesFirstMatchAndOther(t *testing.T) {
 	if r.HasErrors() {
 		t.Fatalf("errors: %v", errorsOf(r))
 	}
-	eq(t, outputNodes(r.Groups[0]), map[string]int{"8400": 1, "8500-9600": 4, "": 1})
+	eq(t, outputNodes(r.Splits[0]), map[string]int{"8400": 1, "8500-9600": 4, "": 1})
 	eq(t, clientNames(sortedNodes(t, r, "high")), []string{"HK-Shadowsocks-8700", "HK-VLESS-8600", "SG-Hysteria2-9400", "SG-TUIC-9500"})
 	// The handle and label are what the canvas draws.
-	if out := r.Groups[0].Outputs[1]; out.Handle != "port:8500-9600" || out.Label != "8500-9600" {
+	if out := r.Splits[0].Outputs[1]; out.Handle != "port:8500-9600" || out.Label != "8500-9600" {
 		t.Errorf("output = %+v", out)
 	}
-	if out := r.Groups[0].Outputs[2]; out.Handle != "port:" || out.Label != "Other" {
+	if out := r.Splits[0].Outputs[2]; out.Handle != "port:" || out.Label != "Other" {
 		t.Errorf("other = %+v", out)
 	}
 }
@@ -84,8 +84,8 @@ func TestSplitByNameRulesFirstMatchWins(t *testing.T) {
 	// HK-Trojan-8400 matches both patterns; the first one gets it, so the second is empty.
 	splitOf(b, hk, sg, SplitName, "HK-*", "*-Trojan-*")
 	r := Compile(b.Graph())
-	eq(t, outputNodes(r.Groups[0]), map[string]int{"HK-*": 4, "*-Trojan-*": 0, "": 2})
-	if others := r.Groups[0].Outputs[2].Names; !slicesEqual(others, []string{"SG-Hysteria2-9400", "SG-TUIC-9500"}) {
+	eq(t, outputNodes(r.Splits[0]), map[string]int{"HK-*": 4, "*-Trojan-*": 0, "": 2})
+	if others := r.Splits[0].Outputs[2].Names; !slicesEqual(others, []string{"SG-Hysteria2-9400", "SG-TUIC-9500"}) {
 		t.Errorf("other holds %v", others)
 	}
 }
@@ -99,10 +99,10 @@ func TestSplitPreviewListsRulesBeforeAnyNodeIsFound(t *testing.T) {
 	})
 	b.Link(hk, "nodes", split, "in") // HK has no nodes, so no rule matches anything
 	r := Compile(b.Graph())
-	if len(r.Groups) != 1 || len(r.Groups[0].Outputs) != 3 {
-		t.Fatalf("groups = %+v", r.Groups)
+	if len(r.Splits) != 1 || len(r.Splits[0].Outputs) != 3 {
+		t.Fatalf("groups = %+v", r.Splits)
 	}
-	for _, out := range r.Groups[0].Outputs {
+	for _, out := range r.Splits[0].Outputs {
 		if out.Nodes != 0 || out.Names == nil {
 			t.Errorf("empty output %+v must still be listed with no names", out)
 		}
@@ -157,8 +157,8 @@ func TestLegacyExitSplitStillWorksWithoutAMode(t *testing.T) {
 	b.Link(hk, "nodes", split, "in").Link(sg, "nodes", split, "in")
 	b.Link(split, "exit:direct", subscriptionNamed(b, "direct"), "in")
 	r := Compile(b.Graph())
-	if r.Groups[0].Mode != SplitExit || outputNodes(r.Groups[0])["direct"] != 6 {
-		t.Errorf("groups = %+v", r.Groups)
+	if r.Splits[0].Mode != SplitExit || outputNodes(r.Splits[0])["direct"] != 6 {
+		t.Errorf("groups = %+v", r.Splits)
 	}
 	if len(sortedNodes(t, r, "direct")) != 6 {
 		t.Errorf("the direct output must hold every node")

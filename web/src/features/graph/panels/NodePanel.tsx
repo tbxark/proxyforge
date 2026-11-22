@@ -15,8 +15,8 @@ function FrameForm({ id, data }: { id: string; data: FrameData }) {
   const toggle = useGraphStore(s => s.toggleFrame);
   return (
     <div className="flex flex-col gap-3.5">
-      <Field label="Group name">
-        <Input value={data.title} placeholder="Group name" onChange={e => updateData(id, { title: e.target.value })} />
+      <Field label="Frame title">
+        <Input value={data.title} placeholder="Frame title" onChange={e => updateData(id, { title: e.target.value })} />
       </Field>
       <label className="flex cursor-pointer items-center justify-between gap-2 text-xs">
         <span className="text-muted-foreground">Collapse member details</span>

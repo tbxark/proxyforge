@@ -11,7 +11,7 @@ interface ResultState {
   update: (graph: Graph) => void;
 }
 
-const EMPTY: CompileResult = { issues: [], files: [], nodes: [], deployments: [], publicPorts: [], relays: [], groups: [], writes: [] };
+const EMPTY: CompileResult = { issues: [], files: [], nodes: [], deployments: [], publicPorts: [], relays: [], hubs: [], splits: [], writes: [] };
 
 let latest = 0;
 

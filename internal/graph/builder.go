@@ -27,7 +27,7 @@ func (b *Builder) Graph() *Graph {
 	return Layout(&Graph{Version: 2, Nodes: b.Nodes, Edges: append([]Edge{}, b.Edges...)})
 }
 
-// Sample is an illustrative setup with made-up secrets, for the "load example" button.
+// Sample is an illustrative setup with made-up secrets, used as a fixture by the tests. The UI does not offer it.
 func Sample() *Graph {
 	b := &Builder{}
 	trojan := b.Add(KindProxy, func(d any) { *d.(*ProxyData) = proxy("trojan", "user", "change-me", "8400, 9400") })

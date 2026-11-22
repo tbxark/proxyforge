@@ -143,27 +143,27 @@
     {
       "level": "warning",
       "nodeId": "relay-19",
-      "message": "No node uses this relay as its exit"
+      "message": "No node uses this exit group as its exit"
     },
     {
       "level": "error",
       "nodeId": "relay-20",
-      "message": "Relay name \"bad name!\" must be a simple tag such as ucloud-out"
+      "message": "Exit group name \"bad name!\" must be a simple tag such as ucloud-out"
     },
     {
       "level": "warning",
       "nodeId": "relay-20",
-      "message": "No node uses this relay as its exit"
+      "message": "No node uses this exit group as its exit"
     },
     {
       "level": "error",
       "nodeId": "relay-20",
-      "message": "Connect the servers whose nodes make up this group"
+      "message": "Connect the servers whose nodes make up this exit group"
     },
     {
       "level": "error",
       "nodeId": "relay-21",
-      "message": "Connect the servers whose nodes make up this group"
+      "message": "Connect the servers whose nodes make up this exit group"
     },
     {
       "level": "warning",
@@ -178,22 +178,22 @@
     {
       "level": "warning",
       "nodeId": "split-28",
-      "message": "Connect one of the exits to a subscription"
+      "message": "Connect one of its outputs to a subscription"
     },
     {
       "level": "warning",
       "nodeId": "split-29",
-      "message": "Connect the servers whose nodes this group should split"
+      "message": "Connect the servers whose nodes this split should divide"
     },
     {
       "level": "warning",
       "nodeId": "split-29",
-      "message": "Connect one of the exits to a subscription"
+      "message": "Connect one of its outputs to a subscription"
     },
     {
       "level": "error",
       "nodeId": "subscription-30",
-      "message": "Group name \"bad group!\" must start with a letter, digit or \"_\" and contain only letters, digits, \"_\", \"-\" and \".\""
+      "message": "File name \"bad group!\" must start with a letter, digit or \"_\" and contain only letters, digits, \"_\", \"-\" and \".\""
     },
     {
       "level": "error",
@@ -208,7 +208,7 @@
     {
       "level": "error",
       "nodeId": "subscription-31",
-      "message": "Group name \"bad group!\" must start with a letter, digit or \"_\" and contain only letters, digits, \"_\", \"-\" and \".\""
+      "message": "File name \"bad group!\" must start with a letter, digit or \"_\" and contain only letters, digits, \"_\", \"-\" and \".\""
     },
     {
       "level": "error",
@@ -223,7 +223,7 @@
     {
       "level": "warning",
       "nodeId": "subscription-30",
-      "message": "No node matches what is connected to this subscription (check the exit the group output stands for)"
+      "message": "No node matches what is connected to this subscription (check what the split output it is wired to stands for)"
     },
     {
       "level": "error",
@@ -263,7 +263,39 @@
       ]
     }
   ],
-  "groups": [
+  "hubs": [
+    {
+      "nodeId": "deployHub-23",
+      "proxies": 1,
+      "targets": [
+        "A"
+      ]
+    },
+    {
+      "nodeId": "deployHub-24",
+      "proxies": 0,
+      "targets": []
+    },
+    {
+      "nodeId": "deployHub-25",
+      "proxies": 1,
+      "targets": []
+    },
+    {
+      "nodeId": "exitHub-26",
+      "proxies": 1,
+      "targets": [
+        "WARP",
+        "ok2-out"
+      ]
+    },
+    {
+      "nodeId": "exitHub-27",
+      "proxies": 0,
+      "targets": []
+    }
+  ],
+  "splits": [
     {
       "nodeId": "split-28",
       "mode": "exit",

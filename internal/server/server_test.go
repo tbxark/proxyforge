@@ -231,7 +231,7 @@ func TestStatePushesARevisionOverSSEWhenTheFileChangesOnDisk(t *testing.T) {
 	}
 }
 
-// ---- compile / parse / sample
+// ---- compile / parse
 
 func TestCompileRendersAnUnsavedGraph(t *testing.T) {
 	f := newFixture(t)
@@ -255,14 +255,6 @@ func TestParseNormalisesAnImportedGraph(t *testing.T) {
 	res, data := f.do("POST", "/api/parse", `{"version":2,"nodes":[{"id":"g","type":"split","data":{"name":"x","stale":1}}],"edges":[]}`, nil)
 	if res.StatusCode != 200 || !strings.Contains(string(data), `"type":"split"`) || strings.Contains(string(data), "stale") {
 		t.Errorf("%d %s", res.StatusCode, data)
-	}
-}
-
-func TestSampleIsAValidGraph(t *testing.T) {
-	f := newFixture(t)
-	_, data := f.do("GET", "/api/sample", nil, nil)
-	if _, err := graph.ParseGraph(data); err != nil {
-		t.Fatal(err)
 	}
 }
 

@@ -6,19 +6,15 @@ import type { NodeKind, Tone } from '@/features/graph/model/index.ts';
 import { cn } from '@/shared/lib/utils';
 import { useGraphStore } from '@/features/graph/store/graph.ts';
 import { useResultStore } from '@/features/graph/store/result.ts';
-import { lookOf } from './categories.ts';
+import { CATEGORY_LOOK, lookOf } from './categories.ts';
 
 
 
 /** True while a node is rendered in the inspector (NodePanel): the same details, as a plain form with no card or connection points. */
 export const InDrawer = createContext(false);
 
-export const TONES: Record<Tone, string> = {
-  sky: '!border-sky-400 !bg-sky-950 !shadow-sky-500/30',
-  amber: '!border-amber-400 !bg-amber-950 !shadow-amber-500/30',
-  violet: '!border-violet-400 !bg-violet-950 !shadow-violet-500/30',
-  rose: '!border-rose-400 !bg-rose-950 !shadow-rose-500/30',
-};
+/** A connection point has the colour of its tone's category: the same as the cards it joins. */
+const handleLook = (tone: Tone) => CATEGORY_LOOK[tone].handle;
 
 export interface HandleDef {
   id: string;
@@ -136,7 +132,7 @@ export function NodeShell({ id, title, subtitle, icon, kind, selected, width = 3
                 <div className="min-w-0">
                   {input && (
                     <>
-                      <Handle type="target" position={Position.Left} id={input.id} className={cn('!size-3.5 !rounded-full !border-2 !shadow-md transition-transform duration-150 ease-out', TONES[input.tone])} />
+                      <Handle type="target" position={Position.Left} id={input.id} className={cn('!size-3.5 !rounded-full !border-2 !shadow-md transition-transform duration-150 ease-out', handleLook(input.tone))} />
                       <span className="pointer-events-none block text-[11px] leading-4 text-muted-foreground">{input.label}</span>
                     </>
                   )}
@@ -145,7 +141,7 @@ export function NodeShell({ id, title, subtitle, icon, kind, selected, width = 3
                   {output && (
                     <>
                       <span className="pointer-events-none block text-[11px] leading-4 text-muted-foreground">{output.label}</span>
-                      <Handle type="source" position={Position.Right} id={output.id} className={cn('!size-3.5 !rounded-full !border-2 !shadow-md transition-transform duration-150 ease-out hover:!scale-125', TONES[output.tone])} />
+                      <Handle type="source" position={Position.Right} id={output.id} className={cn('!size-3.5 !rounded-full !border-2 !shadow-md transition-transform duration-150 ease-out hover:!scale-125', handleLook(output.tone))} />
                     </>
                   )}
                 </div>
