@@ -11,9 +11,10 @@ export interface JobSummary {
 
 export type StartResult = { id: string } | { error: string; issues?: Array<{ message: string }> };
 
-export async function startJob(kind: JobKind, options: JobOptions): Promise<StartResult> {
+/** sudoPassword is sent with this request only: the backend keeps it in memory for the job and never stores or echoes it. */
+export async function startJob(kind: JobKind, options: JobOptions, sudoPassword?: string): Promise<StartResult> {
   try {
-    const response = await fetch('/api/jobs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, options }) });
+    const response = await fetch('/api/jobs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, options, sudoPassword: sudoPassword || undefined }) });
     const body = await readJson<{ id?: string; error?: string; issues?: Array<{ message: string }> }>(response);
     if (response.status === 202 && body?.id) return { id: body.id };
     return { error: body?.error ?? `HTTP ${response.status}`, issues: body?.issues };

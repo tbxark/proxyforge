@@ -426,6 +426,10 @@ export function ServerNode({ id, data, selected }: NodeProps) {
         <Field label="SSH alias">
           <Input className="font-mono" value={d.ssh} placeholder="singapore" spellCheck={false} onChange={e => update({ ssh: e.target.value })} />
         </Field>
+      <label className="flex cursor-pointer items-center justify-between gap-2" title="Every command on this server (docker, ufw, writing the config) runs through sudo. If sudo asks for a password, you enter it in the Deploy panel; it is never saved">
+        <span className="text-[11px] text-muted-foreground">Run commands with sudo (ssh user is not root)</span>
+        <Switch checked={!!d.sudo} onCheckedChange={sudo => update({ sudo })} />
+      </label>
       </div>
       <Field label="Weight" hint="Heavier servers come first in client lists; equal weights sort by name">
         <IntInput value={d.weight} allowNegative onChange={weight => update({ weight })} />

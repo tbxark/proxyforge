@@ -178,6 +178,9 @@ func TestAfterUpdateRunsOnlyAfterTheBundleIsUploaded(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("no sh")
 	}
+	oldWait := bundleReloadWait
+	bundleReloadWait = 0 // the tests do not run a bundle server that could be waited for
+	t.Cleanup(func() { bundleReloadWait = oldWait })
 	dir := home(t)
 	remote := filepath.Join(t.TempDir(), "bundle.txt")
 	marker := filepath.Join(t.TempDir(), "marker")

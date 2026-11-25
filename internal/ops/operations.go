@@ -101,6 +101,9 @@ type JobEvent struct {
 // Deps is how jobs reach the outside world; real ssh and the embedded sing-box by default, replaced in tests.
 type Deps struct {
 	RemoteFor func(ssh string) Remote
+	// SudoPassword is for servers set to run with sudo, when their sudo asks for one. It lives in memory for the job
+	// only and never goes into events, files or logs.
+	SudoPassword string
 	// Probe tests nodes through the embedded sing-box.
 	Probe          func(ctx context.Context, nodes []graph.ClientNode) ([]probe.Result, error)
 	SettleSeconds  float64
@@ -164,7 +167,7 @@ func RunOperation(ctx context.Context, kind JobKind, result *graph.CompileResult
 
 	for _, deployment := range plan {
 		server := deployment.Server
-		remote := deps.RemoteFor(deployment.SSH)
+		remote := Connect(deps.RemoteFor, deployment, deps.SudoPassword)
 		report := func(target string) Report {
 			return func(step string, status StepStatus, detail, label string) {
 				if label == "" {

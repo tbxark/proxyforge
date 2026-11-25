@@ -51,6 +51,8 @@ export interface DeployTarget {
 export interface Deployment {
   server: string;
   ssh: string;
+  /** Remote commands run through sudo; the Deploy panel then offers a password field. */
+  sudo?: boolean;
   targets: DeployTarget[];
   /** Ports that must be reachable from outside, as `8300/tcp`. */
   ports: string[];

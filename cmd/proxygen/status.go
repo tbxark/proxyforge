@@ -16,6 +16,7 @@ func status(ctx context.Context, result *graph.CompileResult, servers []string) 
 	if err != nil {
 		return err
 	}
+	password := askSudoPassword(plan)
 	for _, d := range plan {
 		var script []string
 		seen := map[string]bool{}
@@ -25,7 +26,7 @@ func status(ctx context.Context, result *graph.CompileResult, servers []string) 
 				script = append(script, fmt.Sprintf("docker inspect -f '{{.Name}}  {{.State.Status}}  since {{.State.StartedAt}}' %s 2>&1 || true", deploy.Shq(t.Container)))
 			}
 		}
-		out, err := ops.SSH(d.SSH)(ctx, strings.Join(script, "; "), "")
+		out, err := ops.Connect(ops.SSH, d, password)(ctx, strings.Join(script, "; "), "")
 		if err != nil {
 			return err
 		}

@@ -16,8 +16,10 @@ import (
 // Deployment is everything needed to put one server's config in place.
 type Deployment struct {
 	// Server name as drawn on the canvas.
-	Server  string                `json:"server"`
-	SSH     string                `json:"ssh"`
+	Server string `json:"server"`
+	SSH    string `json:"ssh"`
+	// Sudo means run the remote scripts through `sudo -n`.
+	Sudo    bool                  `json:"sudo,omitempty"`
 	Targets []deploy.DeployTarget `json:"targets"`
 	// Ports must be reachable from outside, as `8300/tcp`; the firewall is kept in step with this list.
 	Ports []string `json:"ports"`
@@ -255,7 +257,7 @@ func Compile(g *Graph) *CompileResult {
 		ports := publicPortsOf(server.Proxies)
 		publicPorts = append(publicPorts, ServerPorts{server.Data.Name, ports})
 		if server.Data.SSH != "" {
-			deployments = append(deployments, Deployment{Server: server.Data.Name, SSH: server.Data.SSH, Ports: ports, Targets: targets})
+			deployments = append(deployments, Deployment{Server: server.Data.Name, SSH: server.Data.SSH, Sudo: server.Data.Sudo, Ports: ports, Targets: targets})
 		}
 	}
 

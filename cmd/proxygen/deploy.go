@@ -111,6 +111,7 @@ func operate(ctx context.Context, kind ops.JobKind, result *graph.CompileResult,
 		}
 	}
 	if o.dryRun {
+		deps.SudoPassword = askSudoPassword(plan)
 		// A read-only look at what would change (config diff and ufw rules); nothing is modified. A firewall run has its own
 		// dry run, which reads ufw only and does not need the containers.
 		preview := ops.KindPlan
@@ -131,6 +132,7 @@ func operate(ctx context.Context, kind ops.JobKind, result *graph.CompileResult,
 	if err := confirm(question, o.yes); err != nil {
 		return err
 	}
+	deps.SudoPassword = askSudoPassword(plan)
 	ok, err := ops.RunOperation(ctx, kind, result, options, deps, printEvent)
 	if err != nil {
 		return err

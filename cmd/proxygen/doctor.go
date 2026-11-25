@@ -54,9 +54,10 @@ func doctorRemoteResult(ctx context.Context, result *graph.CompileResult, server
 		return err
 	}
 	failed := false
+	password := askSudoPassword(plan)
 	for _, server := range plan {
 		fmt.Printf("%s (%s):\n", server.Server, server.SSH)
-		remote := connect(server.SSH)
+		remote := ops.Connect(connect, server, password)
 		for _, target := range server.Targets {
 			for _, check := range []struct{ name, script string }{
 				{"container and config directory", deploy.PreflightScript(target)},

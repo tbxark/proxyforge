@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/tbxark/proxy/internal/deploy"
+	"github.com/tbxark/proxy/internal/graph"
 )
 
 // Result is the outcome of one remote script.
@@ -60,6 +61,59 @@ func SSH(host string) Remote {
 		// "--" keeps a host alias from ever being parsed as an ssh option.
 		return Run(ctx, nil, stdin, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", host, "sh -c "+deploy.Shq(script))
 	}
+}
+
+// Sudo runs every script of remote through sudo, for an ssh user that is not root.
+//
+// Without a password it is `sudo -n`, which never asks: a user without passwordless sudo gets an error that says so
+// instead of a hung deploy. With a password (held in memory for one job, never stored) it travels as the first line of
+// stdin: the remote shell reads it, and hands it to `sudo -S` only when sudo really asks for one. That way a
+// passwordless sudo never sees it either, and the script's own stdin (an upload, say) arrives untouched.
+func Sudo(remote Remote, password string) Remote {
+	return func(ctx context.Context, script, stdin string) (Result, error) {
+		if strings.ContainsAny(password, "\r\n") {
+			return Result{}, errors.New("the sudo password cannot contain a line break")
+		}
+		run := "sudo -n sh -c " + deploy.Shq(script)
+		var res Result
+		var err error
+		if password == "" {
+			res, err = remote(ctx, run, stdin)
+		} else {
+			wrapper := strings.Join([]string{
+				"IFS= read -r SUDO_PW",
+				"if sudo -n true 2>/dev/null; then exec " + run + "; fi",
+				"{ printf '%s\\n' \"$SUDO_PW\"; cat; } | sudo -S -p '' sh -c " + deploy.Shq(script),
+			}, "; ")
+			res, err = remote(ctx, wrapper, password+"\n"+stdin)
+		}
+		if err == nil && res.Code != 0 {
+			if hint := sudoHint(res.Stderr, password != ""); hint != "" {
+				res.Stderr = strings.TrimSpace(res.Stderr) + "\n" + hint
+			}
+		}
+		return res, err
+	}
+}
+
+func sudoHint(stderr string, hadPassword bool) string {
+	switch {
+	case hadPassword && (strings.Contains(stderr, "incorrect password") || strings.Contains(stderr, "no password was provided") || strings.Contains(stderr, "Sorry, try again")):
+		return "the sudo password was not accepted: check it and try again"
+	case !hadPassword && (strings.Contains(stderr, "a password is required") || strings.Contains(stderr, "a terminal is required")):
+		return "sudo needs a password here: enter it when asked (deploy panel or terminal), or allow passwordless sudo for the ssh user (Google Cloud: roles/compute.osAdminLogin for OS Login, or the google-sudoers group)"
+	}
+	return ""
+}
+
+// Connect is the Remote for one deployment: its ssh alias, through sudo when the server asks for it. The password is
+// only for that sudo (empty: passwordless).
+func Connect(remoteFor func(ssh string) Remote, d graph.Deployment, sudoPassword string) Remote {
+	remote := remoteFor(d.SSH)
+	if d.Sudo {
+		remote = Sudo(remote, sudoPassword)
+	}
+	return remote
 }
 
 // Local has the same contract as SSH but runs on this machine; tests use it with a fake docker on PATH.

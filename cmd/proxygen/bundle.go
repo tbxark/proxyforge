@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/tbxark/proxy/internal/bundle"
 	"github.com/tbxark/proxy/internal/graph"
@@ -236,6 +237,11 @@ func bundlePush(ctx context.Context, file string, settings bundle.Settings, yes 
 	return pushText(ctx, string(text), settings, yes)
 }
 
+// bundleReloadWait is how long the bundle server is given to re-read its file before afterUpdate starts. The server
+// reloads on a timer (2s by default), so an update started the instant the upload finishes can still serve the
+// previous bundle. Tests set it to zero.
+var bundleReloadWait = 3 * time.Second
+
 // pushText replaces the bundle on the server, after confirmation: every client link serves the new content at once.
 func pushText(ctx context.Context, text string, settings bundle.Settings, yes bool) error {
 	remote := settings.Remote()
@@ -245,7 +251,15 @@ func pushText(ctx context.Context, text string, settings bundle.Settings, yes bo
 	if err := ops.PushFile(ctx, bundleRemote(settings.Host), remote, text); err != nil {
 		return err
 	}
-	fmt.Printf("uploaded to %s:%s; bundle-server reloads it within a few seconds\n", settings.Host, remote)
+	fmt.Printf("uploaded to %s:%s\n", settings.Host, remote)
+	if len(settings.AfterUpdate) > 0 {
+		fmt.Printf("waiting %s for bundle-server to reload before afterUpdate\n", bundleReloadWait)
+		select {
+		case <-time.After(bundleReloadWait):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	return runAfterUpdate(ctx, settings.AfterUpdate)
 }
 

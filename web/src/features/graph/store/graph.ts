@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { canConnect, handleTone, newId, newNode, splitModeOf, splitWireKept, wouldLoop } from '@/features/graph/model/index.ts';
 import type { FrameData, Tone } from '@/features/graph/model/index.ts';
 import { CATEGORY_LOOK } from '@/features/graph/nodes/categories.ts';
-import { absolutePosition, fitFrames, framesIn, frameStyle, groupNodes, groupableCategories, toggleFrame, ungroupFrames } from './frames.ts';
+import { absolutePosition, detachFromFrame, fitFrames, framesIn, frameStyle, groupNodes, groupableCategories, moveIntoFrame, reparentOnDrop, toggleFrame, ungroupFrames } from './frames.ts';
 import type { Graph, GraphNode, NodeKind } from '@/features/graph/model/index.ts';
 
 export type FlowNode = Node<Record<string, unknown>>;
@@ -165,8 +165,12 @@ interface GraphState {
   /** Delete the selected nodes (selected frames are dissolved, their members stay). */
   deleteSelected: () => void;
   clearSelection: () => void;
-  /** Put the selected nodes in a new frame (编组). */
+  /** Put the selected nodes in a new frame (编组), or into the selected frame when exactly one is selected. */
   group: () => void;
+  /** Put the selected cards into an existing frame. */
+  addToFrame: (frameId: string) => void;
+  /** Take one card out of its frame; it keeps its place on the canvas. */
+  removeFromFrame: (id: string) => void;
   /** Dissolve the selected frames (or the frames of the selected members). */
   ungroup: () => void;
   toggleFrame: (id: string) => void;
@@ -203,13 +207,37 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     return { nodes: fitFrames(nodes) }; // frames re-wrap their moved members
   }),
   group: () => set((state) => {
-    const ids = new Set(state.nodes.filter(n => n.selected).map(n => n.id));
+    const ids = new Set(state.nodes.filter(n => n.selected && n.type !== 'frame').map(n => n.id));
+    const frame = state.nodes.find(n => n.type === 'frame' && n.selected);
+    if (frame) {
+      if (ids.size === 0) return state;
+      const nodes = moveIntoFrame(state.nodes, frame.id, ids);
+      if (!nodes) {
+        toast.error('Only cards of the same type can be grouped', { description: 'The selected cards are of different types (Proxy / Server / Exit / Output).' });
+        return state;
+      }
+      return nodes === state.nodes ? state : { nodes };
+    }
     if (groupableCategories(state.nodes, ids).size > 1) {
       toast.error('Only cards of the same type can be grouped', { description: 'The selected cards are of different types (Proxy / Server / Exit / Output).' });
       return state;
     }
     const nodes = groupNodes(state.nodes, ids, newId('frame', state.nodes.map(n => n.id)));
     return nodes ? { nodes } : state;
+  }),
+  addToFrame: frameId => set((state) => {
+    const ids = new Set(state.nodes.filter(n => n.selected && n.type !== 'frame').map(n => n.id));
+    if (ids.size === 0) return state;
+    const nodes = moveIntoFrame(state.nodes, frameId, ids);
+    if (!nodes) {
+      toast.error('Only cards of the same type can join this group', { description: 'The selected cards are of different types (Proxy / Server / Exit / Output).' });
+      return state;
+    }
+    return nodes === state.nodes ? state : { nodes };
+  }),
+  removeFromFrame: id => set((state) => {
+    const nodes = detachFromFrame(state.nodes, id);
+    return nodes === state.nodes ? state : { nodes: fitFrames(nodes) };
   }),
   ungroup: () => set((state) => {
     const selected = new Set(state.nodes.filter(n => n.selected).map(n => n.id));
@@ -242,8 +270,12 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   clearSelection: () => set(state => ({ nodes: state.nodes.map(n => (n.selected ? { ...n, selected: false } : n)), edges: state.edges.map(e => (e.selected ? { ...e, selected: false } : e)) })),
   onNodesChange: changes => set((state) => {
     let nodes = applyNodeChanges(changes, state.nodes);
+    // A drop also decides the frame a card belongs to: landed inside a frame it joins it, dragged out it leaves.
+    const dropped: string[] = [];
+    for (const change of changes) if (change.type === 'position' && change.dragging === false) dropped.push(change.id);
+    for (const id of dropped) nodes = reparentOnDrop(nodes, id);
     // Frames wrap their members: refit once a node was measured, added, removed or dropped (not on every step of a drag).
-    if (changes.some(c => c.type === 'dimensions' || c.type === 'add' || c.type === 'remove' || (c.type === 'position' && c.dragging === false))) nodes = fitFrames(nodes);
+    if (dropped.length > 0 || changes.some(c => c.type === 'dimensions' || c.type === 'add' || c.type === 'remove')) nodes = fitFrames(nodes);
     return { nodes, edges: pruneDangling(nodes, state.edges) };
   }),
   onEdgesChange: changes => set(state => ({ edges: applyEdgeChanges(changes, state.edges) })),

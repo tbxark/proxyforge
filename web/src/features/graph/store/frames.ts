@@ -6,6 +6,7 @@ import type { FlowNode } from './graph.ts';
 
 export const FRAME_HEADER = 44;
 const PAD = 32;
+const GAP = 24;
 
 const byId = (nodes: FlowNode[]) => new Map(nodes.map(n => [n.id, n]));
 
@@ -16,6 +17,27 @@ export function absolutePosition(node: FlowNode, nodes: FlowNode[]): { x: number
 
 function size(node: FlowNode): { w: number; h: number } {
   return { w: node.measured?.width ?? node.width ?? 320, h: node.measured?.height ?? node.height ?? 300 };
+}
+
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+function frameBox(frame: FlowNode): Box {
+  const data = frame.data as unknown as FrameData;
+  return { x: frame.position.x, y: frame.position.y, w: frame.width ?? frame.measured?.width ?? data.width, h: frame.height ?? frame.measured?.height ?? data.height };
+}
+
+function centre(node: FlowNode, at: { x: number; y: number }): { x: number; y: number } {
+  const { w, h } = size(node);
+  return { x: at.x + w / 2, y: at.y + h / 2 };
+}
+
+function covers(box: Box, point: { x: number; y: number }): boolean {
+  return point.x >= box.x && point.x <= box.x + box.w && point.y >= box.y && point.y <= box.y + box.h;
 }
 
 export function frameStyle(width: number, height: number) {
@@ -116,6 +138,92 @@ export function ungroupFrames(nodes: FlowNode[], frameIds: Set<string>): FlowNod
     const { parentId: _parentId, ...rest } = n;
     return [{ ...rest, position: { x: parent.position.x + n.position.x, y: parent.position.y + n.position.y } }];
   });
+}
+
+/** Only cards of the frame's category can join it; an empty frame takes the first card that comes along. */
+export function frameAccepts(nodes: FlowNode[], frameId: string, node: FlowNode): boolean {
+  const category = categoryOfNode(node);
+  if (!category) return false;
+  const members = nodes.filter(n => n.parentId === frameId);
+  return members.length === 0 || members.every(m => categoryOfNode(m) === category);
+}
+
+/** The frames a card can move to: every frame of its category except the one it is in. */
+export function framesForNode(nodes: FlowNode[], node: FlowNode): FlowNode[] {
+  return nodes.filter(f => f.type === 'frame' && f.id !== node.parentId && frameAccepts(nodes, f.id, node));
+}
+
+/** The smallest frame whose box holds the card's centre, if the card may join it (keeps overlapping frames usable). */
+function frameUnder(nodes: FlowNode[], node: FlowNode, at: { x: number; y: number }): FlowNode | undefined {
+  const point = centre(node, at);
+  let found: FlowNode | undefined;
+  for (const frame of nodes) {
+    if (frame.type !== 'frame' || !covers(frameBox(frame), point) || !frameAccepts(nodes, frame.id, node)) continue;
+    if (!found || frameBox(frame).w * frameBox(frame).h < frameBox(found).w * frameBox(found).h) found = frame;
+  }
+  return found;
+}
+
+function withAbsolutePosition(node: FlowNode, at: { x: number; y: number }): FlowNode {
+  const { parentId: _parentId, ...rest } = node;
+  return { ...rest, position: { x: Math.round(at.x), y: Math.round(at.y) } };
+}
+
+/** Takes a card out of its frame; the card keeps its place on the canvas and the frame wraps the rest. */
+export function detachFromFrame(nodes: FlowNode[], id: string): FlowNode[] {
+  const node = nodes.find(n => n.id === id);
+  if (!node?.parentId) return nodes;
+  return nodes.map(n => (n.id === id ? withAbsolutePosition(n, absolutePosition(n, nodes)) : n));
+}
+
+/**
+ * Puts cards into an existing frame (from nowhere or from another frame), keeping their arrangement and adding them
+ * below the members already there. Returns undefined when the cards do not fit the frame's category, and the same
+ * array when they are members already.
+ */
+export function moveIntoFrame(nodes: FlowNode[], frameId: string, ids: Set<string>): FlowNode[] | undefined {
+  const frame = nodes.find(n => n.id === frameId && n.type === 'frame');
+  if (!frame) return undefined;
+  const incoming = nodes.filter(n => ids.has(n.id) && n.type !== 'frame' && n.parentId !== frameId);
+  if (incoming.length === 0) return nodes;
+  const category = categoryOfNode(incoming[0]!);
+  if (!category || incoming.some(n => categoryOfNode(n) !== category)) return undefined;
+  const members = nodes.filter(n => n.parentId === frameId);
+  if (members.some(m => categoryOfNode(m) !== category)) return undefined;
+  const boxes = incoming.map(n => ({ id: n.id, ...absolutePosition(n, nodes), ...size(n) }));
+  const minX = Math.min(...boxes.map(b => b.x));
+  const minY = Math.min(...boxes.map(b => b.y));
+  const bottom = members.length === 0
+    ? frame.position.y + FRAME_HEADER
+    : Math.max(...members.map(m => frame.position.y + m.position.y + size(m).h));
+  const x = frame.position.x + PAD;
+  const y = bottom + GAP;
+  const placed = new Map(boxes.map(b => [b.id, { x: Math.round(x + b.x - minX - frame.position.x), y: Math.round(y + b.y - minY - frame.position.y) }]));
+  const next = nodes.map(n => {
+    const at = placed.get(n.id);
+    return at ? { ...n, parentId: frameId, position: at } : n;
+  });
+  return fitFrames(next);
+}
+
+/**
+ * After a card is dropped: a free card whose centre landed in a frame joins it, and a member whose centre was dragged
+ * out of its frame leaves it, keeping its place on the canvas. Frames themselves never move in or out.
+ */
+export function reparentOnDrop(nodes: FlowNode[], id: string): FlowNode[] {
+  const node = nodes.find(n => n.id === id);
+  if (!node || node.type === 'frame') return nodes;
+  const at = absolutePosition(node, nodes);
+  if (node.parentId) {
+    const parent = nodes.find(n => n.id === node.parentId);
+    if (!parent || covers(frameBox(parent), centre(node, at))) return nodes;
+    const target = frameUnder(nodes, node, at);
+    if (target) return nodes.map(n => (n.id === id ? { ...n, parentId: target.id, position: { x: Math.round(at.x - target.position.x), y: Math.round(at.y - target.position.y) } } : n));
+    return nodes.map(n => (n.id === id ? withAbsolutePosition(n, at) : n));
+  }
+  const frame = frameUnder(nodes, node, at);
+  if (!frame) return nodes;
+  return nodes.map(n => (n.id === id ? { ...n, parentId: frame.id, position: { x: Math.round(at.x - frame.position.x), y: Math.round(at.y - frame.position.y) } } : n));
 }
 
 /**

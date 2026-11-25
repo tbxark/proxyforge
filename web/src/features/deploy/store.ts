@@ -9,7 +9,7 @@ interface JobState {
   events: JobEvent[];
   error: string;
   /** Start a job; the returned string is an error to show, empty on success. */
-  start: (kind: JobKind, options: JobOptions) => Promise<string>;
+  start: (kind: JobKind, options: JobOptions, sudoPassword?: string) => Promise<string>;
   /** Follow a job that is already known (after a page reload, or one just started). */
   attach: (id: string, kind?: JobKind, isRunning?: boolean) => void;
   /** After a reload: pick the running job back up, or show the last one. */
@@ -23,10 +23,10 @@ export const useJobStore = create<JobState>((set, get) => ({
   running: false,
   events: [],
   error: '',
-  start: async (kind, options) => {
+  start: async (kind, options, sudoPassword) => {
     if (get().running) return 'a job is already running';
     set({ error: '' });
-    const result = await startJob(kind, options);
+    const result = await startJob(kind, options, sudoPassword);
     if ('error' in result) {
       const detail = result.issues?.map(i => i.message).join('; ');
       set({ error: detail ? `${result.error}: ${detail}` : result.error });

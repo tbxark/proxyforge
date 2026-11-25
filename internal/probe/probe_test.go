@@ -253,3 +253,18 @@ func TestNegativeTimeoutDefaultsAndRouteTimeoutErrorsDoNotClobberStage(t *testin
 		t.Errorf("real error = %v, %v", got, ok)
 	}
 }
+
+func TestProbeNeverVerifiesCertificatesButLeavesTheNodesAlone(t *testing.T) {
+	n := node("a", "anytls", "203.0.113.1", 8443)
+	n.SkipVerify = false
+	probed := withoutCertificateChecks([]graph.ClientNode{n})
+	if len(probed) != 1 || !probed[0].SkipVerify {
+		t.Fatalf("probe copy must skip certificate verification: %+v", probed)
+	}
+	if n.SkipVerify {
+		t.Fatal("the caller's node must not change")
+	}
+	if got := graph.SingboxOutbound(probed[0]); !strings.Contains(jsonobj.MarshalIndent(got), `"insecure": true`) {
+		t.Fatalf("outbound should be insecure: %s", jsonobj.MarshalIndent(got))
+	}
+}

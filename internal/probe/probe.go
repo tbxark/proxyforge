@@ -141,7 +141,7 @@ func Run(ctx context.Context, nodes []graph.ClientNode, o Options) ([]Result, er
 			return nil, err
 		}
 		defer os.RemoveAll(dir)
-		b, err := start(ctx, nodes, filepath.Join(dir, "sing-box.log"), sink)
+		b, err := start(ctx, withoutCertificateChecks(nodes), filepath.Join(dir, "sing-box.log"), sink)
 		if err != nil {
 			return nil, err
 		}
@@ -189,6 +189,18 @@ func Run(ctx context.Context, nodes []graph.ClientNode, o Options) ([]Result, er
 	}
 	wg.Wait()
 	return results, nil
+}
+
+// withoutCertificateChecks is the nodes as the probe dials them: the probe asks whether a node answers, not whether its
+// certificate is trusted (a self-signed one is common while setting a server up), so it never verifies certificates.
+// The nodes handed to the caller, and the client files built from them, keep their own skipVerify.
+func withoutCertificateChecks(nodes []graph.ClientNode) []graph.ClientNode {
+	out := make([]graph.ClientNode, len(nodes))
+	for i, n := range nodes {
+		n.SkipVerify = true
+		out[i] = n
+	}
+	return out
 }
 
 func recordRouteError(routeErrs *sync.Map, name string, err error) {

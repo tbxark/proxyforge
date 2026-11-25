@@ -83,6 +83,9 @@ type ServerData struct {
 	IP     string `json:"ip"`
 	Domain string `json:"domain"`
 	SSH    string `json:"ssh"`
+	// Sudo runs every remote command through `sudo -n`, for an ssh user that is not root (a Google Cloud login, say).
+	// The user needs passwordless sudo; a password is never asked for.
+	Sudo bool `json:"sudo,omitempty"`
 	// HostRule names every port of a wildcard domain: `{port}` on `*.sg.example.com` gives `8400.sg.example.com`.
 	HostRule         string `json:"hostRule"`
 	SkipVerify       bool   `json:"skipVerify"`

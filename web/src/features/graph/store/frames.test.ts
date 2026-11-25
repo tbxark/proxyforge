@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Graph } from '@/features/graph/model/index.ts';
 import { GraphBuilder } from '@/features/graph/test-builder.ts';
-import { fitFrames, frameCategory, groupNodes, toggleFrame, ungroupFrames } from './frames.ts';
+import { detachFromFrame, fitFrames, frameCategory, framesForNode, groupNodes, moveIntoFrame, reparentOnDrop, toggleFrame, ungroupFrames } from './frames.ts';
 import type { FlowNode } from './graph.ts';
 import { fromGraph, layoutTargets, toGraph, useGraphStore } from './graph.ts';
 
@@ -116,15 +116,114 @@ describe('frames wrap their members', () => {
     expect(fitted.find(n => n.id === 'f')!.height).toBeLessThan(grouped()[0]!.height!);
   });
 
-  it('refits through the store after a member is dropped, but not while it is still being dragged', () => {
+  it('refits through the store after a member is dropped inside, but not while it is still being dragged', () => {
     useGraphStore.setState({ nodes: grouped(), edges: [] });
-    const move = (dragging: boolean) => useGraphStore.getState().onNodesChange([{ id: 'b', type: 'position', position: { x: 800, y: 200 }, dragging }]);
+    const move = (dragging: boolean) => useGraphStore.getState().onNodesChange([{ id: 'b', type: 'position', position: { x: 300, y: 40 }, dragging }]);
     const width = () => useGraphStore.getState().nodes.find(n => n.id === 'f')!.width!;
     const start = width();
     move(true);
     expect(width()).toBe(start);
     move(false);
     expect(width()).toBeGreaterThan(start);
+  });
+});
+
+describe('frames take members in and out', () => {
+  const grouped = () => groupNodes([flow('a', 100, 100), flow('b', 300, 200), flow('c', 900, 900)], new Set(['a', 'b']), 'f')!;
+  const abs = (nodes: FlowNode[], id: string) => {
+    const n = nodes.find(x => x.id === id)!;
+    const parent = nodes.find(x => x.id === n.parentId);
+    return { x: n.position.x + (parent?.position.x ?? 0), y: n.position.y + (parent?.position.y ?? 0) };
+  };
+
+  it('joins the frame under a dropped card, and refuses another category', () => {
+    const inside = grouped().map(n => (n.id === 'c' ? { ...n, position: { x: 120, y: 100 } } : n));
+    const joined = reparentOnDrop(inside, 'c');
+    expect(joined.find(n => n.id === 'c')).toMatchObject({ parentId: 'f', position: { x: 52, y: 76 } });
+    expect(abs(joined, 'c')).toEqual({ x: 120, y: 100 });
+    const asServer = inside.map(n => (n.id === 'c' ? { ...n, type: 'server' } : n));
+    expect(reparentOnDrop(asServer, 'c')).toBe(asServer);
+  });
+
+  it('leaves the frame when dropped outside, keeping its place on the canvas', () => {
+    const out = grouped().map(n => (n.id === 'b' ? { ...n, position: { x: -400, y: 500 } } : n));
+    const left = reparentOnDrop(out, 'b').find(n => n.id === 'b')!;
+    expect(left.parentId).toBeUndefined();
+    expect(left.position).toEqual({ x: -332, y: 524 });
+    const inside = grouped();
+    expect(reparentOnDrop(inside, 'b')).toBe(inside); // a drop inside its own frame changes nothing
+  });
+
+  it('moves a member straight from one frame to another', () => {
+    const nodes = groupNodes(groupNodes([flow('a', 100, 100), flow('b', 300, 200), flow('d', 900, 900)], new Set(['a', 'b']), 'f')!, new Set(['d']), 'g')!;
+    const f = nodes.find(n => n.id === 'f')!;
+    const g = nodes.find(n => n.id === 'g')!;
+    const target = { x: g.position.x + 40, y: g.position.y + 60 };
+    const dragged = nodes.map(n => (n.id === 'b' ? { ...n, position: { x: target.x - f.position.x, y: target.y - f.position.y } } : n));
+    const moved = reparentOnDrop(dragged, 'b').find(n => n.id === 'b')!;
+    expect(moved.parentId).toBe('g');
+    expect(abs([...dragged.filter(n => n.id !== 'b'), moved], 'b')).toEqual(target);
+  });
+
+  it('lists the frames a card may join', () => {
+    const nodes = grouped();
+    const c = nodes.find(n => n.id === 'c')!;
+    expect(framesForNode(nodes, c).map(f => f.id)).toEqual(['f']);
+    expect(framesForNode(nodes, nodes.find(n => n.id === 'a')!)).toEqual([]); // its own frame
+    expect(framesForNode(nodes, { ...c, type: 'server' })).toEqual([]);
+  });
+
+  it('moves cards into a frame below the members already there', () => {
+    const nodes = grouped();
+    const moved = moveIntoFrame(nodes, 'f', new Set(['c']))!;
+    expect(moved.find(n => n.id === 'c')).toMatchObject({ parentId: 'f', position: { x: 32, y: 250 } });
+    expect(abs(moved, 'c')).toEqual({ x: 100, y: 274 });
+    expect(moveIntoFrame(nodes, 'f', new Set(['a']))).toBe(nodes); // already a member: nothing to do
+    expect(moveIntoFrame(nodes.map(n => (n.id === 'c' ? { ...n, type: 'server' } : n)), 'f', new Set(['c']))).toBeUndefined();
+  });
+
+  it('detaches a card without moving it', () => {
+    const nodes = grouped();
+    const left = detachFromFrame(nodes, 'b').find(n => n.id === 'b')!;
+    expect(left.parentId).toBeUndefined();
+    expect(left.position).toEqual({ x: 300, y: 200 });
+    expect(detachFromFrame(nodes, 'c')).toBe(nodes);
+  });
+});
+
+describe('graph store: frames take members in and out', () => {
+  const grouped = () => groupNodes([flow('a', 100, 100), flow('b', 300, 200), flow('c', 900, 900)], new Set(['a', 'b']), 'f')!;
+  const at = (id: string) => useGraphStore.getState().nodes.find(n => n.id === id)!;
+  const drop = (id: string, position: { x: number; y: number }) => useGraphStore.getState().onNodesChange([{ id, type: 'position', position, dragging: false }]);
+
+  it('joins on drop, and leaves again when dropped outside', () => {
+    useGraphStore.setState({ nodes: grouped(), edges: [] });
+    drop('c', { x: 120, y: 100 });
+    expect(at('c')).toMatchObject({ parentId: 'f', position: { x: 52, y: 76 } });
+    drop('c', { x: -400, y: 500 });
+    expect(at('c').parentId).toBeUndefined();
+    expect(at('c').position).toEqual({ x: -332, y: 524 });
+  });
+
+  it('removes one member from the menu and keeps the rest wrapped', () => {
+    useGraphStore.setState({ nodes: grouped(), edges: [] });
+    useGraphStore.getState().removeFromFrame('b');
+    expect(at('b').parentId).toBeUndefined();
+    expect(at('b').position).toEqual({ x: 300, y: 200 });
+    expect(at('f').width).toBe(164); // a alone, plus padding
+  });
+
+  it('adds the selection to an existing frame with group()', () => {
+    useGraphStore.setState({ nodes: grouped().map(n => ({ ...n, selected: n.id === 'f' || n.id === 'c' })), edges: [] });
+    useGraphStore.getState().group();
+    expect(at('c').parentId).toBe('f');
+    expect(useGraphStore.getState().nodes.filter(n => n.type === 'frame')).toHaveLength(1);
+  });
+
+  it('adds the selected cards with addToFrame() from the menu', () => {
+    useGraphStore.setState({ nodes: grouped().map(n => ({ ...n, selected: n.id === 'c' })), edges: [] });
+    useGraphStore.getState().addToFrame('f');
+    expect(at('c')).toMatchObject({ parentId: 'f', position: { x: 32, y: 250 } });
   });
 });
 

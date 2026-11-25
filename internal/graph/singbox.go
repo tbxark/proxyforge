@@ -272,5 +272,5 @@ func buildSingbox(server *ResolvedServer, r *Resolved) (jsonobj.Obj, []buildErro
 	for _, tag := range order {
 		rules = append(rules, jsonobj.O("inbound", byExit[tag], "outbound", tag))
 	}
-	return jsonobj.O("inbounds", inbounds, "outbounds", outbounds, "route", jsonobj.O("rules", rules)), errs
+	return jsonobj.O("log", jsonobj.O("level", "warn"), "inbounds", inbounds, "outbounds", outbounds, "route", jsonobj.O("rules", rules)), errs
 }

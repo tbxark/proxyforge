@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, ChevronRight, Circle, FileDiff, Loader2, M
 import { useEffect, useMemo, useState } from 'react';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
+import { Input } from '@/shared/ui/input';
 import { Switch } from '@/shared/ui/switch';
 import { summarizeJob } from '@/features/deploy/job-view.ts';
 import type { ServerView, Status, StepView } from '@/features/deploy/job-view.ts';
@@ -127,6 +128,9 @@ export function DeployPanel({ canDeploy, reason }: { canDeploy: boolean; reason:
   const [prune, setPrune] = useState(false);
   const [test, setTest] = useState(true);
   const [notice, setNotice] = useState('');
+  // Held in this component's state only: never saved to the graph or local storage, gone on reload.
+  const [sudoPassword, setSudoPassword] = useState('');
+  const sudoServers = deployable.filter(d => d.sudo).map(d => d.server);
 
   const known = (names: string[]) => names.filter(n => deployable.some(d => d.server === n));
   const selected = known(checked);
@@ -152,7 +156,7 @@ export function DeployPanel({ canDeploy, reason }: { canDeploy: boolean; reason:
   const run = (action: Action | 'plan', servers: string[], extra?: { dryRun?: boolean }) => {
     setPending(null);
     setNotice('');
-    void start(action, { ...options, ...extra, servers });
+    void start(action, { ...options, ...extra, servers }, sudoPassword);
   };
   const toggle = (name: string) => setChecked(current => (current.includes(name) ? current.filter(n => n !== name) : [...current, name]));
   const focus = (name: string) => {
@@ -184,6 +188,13 @@ export function DeployPanel({ canDeploy, reason }: { canDeploy: boolean; reason:
             </button>
           )}
         </div>
+        {sudoServers.length > 0 && (
+          <label className="flex flex-col gap-1 border-b bg-muted/20 px-3 py-2">
+            <span className="text-xs font-semibold">sudo password</span>
+            <Input type="password" autoComplete="off" spellCheck={false} className="font-mono" value={sudoPassword} placeholder="Leave empty if sudo needs no password" onChange={e => setSudoPassword(e.target.value)} />
+            <span className="text-[11px] leading-snug text-muted-foreground">For {sudoServers.join(', ')}. Sent only when you start a job, kept in memory by the backend for that job; never saved to the graph or any file, and cleared when this page reloads.</span>
+          </label>
+        )}
         {deployable.length === 0 && <p className="px-3 py-3 text-xs text-muted-foreground">No deployable servers. Set an SSH alias on a server and turn on its “Generate server config”.</p>}
         <ul className="divide-y divide-border/50">
           {deployable.map((d) => {

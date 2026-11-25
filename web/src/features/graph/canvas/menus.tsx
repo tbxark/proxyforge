@@ -1,8 +1,8 @@
-import { PanelRight, BoxSelect, Copy, Eye, EyeOff, FolderTree, Grid3x3, Group, Maximize, MousePointerSquareDashed, Plus, Redo2, Rocket, Scissors, Shield, Trash2, Undo2, Ungroup, Unplug, Save } from 'lucide-react';
+import { PanelRight, BoxSelect, Copy, Eye, EyeOff, FolderMinus, FolderPlus, FolderTree, Grid3x3, Group, Maximize, MousePointerSquareDashed, Plus, Redo2, Rocket, Scissors, Shield, Trash2, Undo2, Ungroup, Unplug, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import type { FrameData, NodeKind, ProxyData, ServerData, SubscriptionData } from '@/features/graph/model/index.ts';
 import { writeFiles } from '@/features/graph/api.ts';
-import { groupableCategories } from '@/features/graph/store/frames.ts';
+import { framesForNode, groupableCategories } from '@/features/graph/store/frames.ts';
 import { layoutTargets, toGraph, useGraphStore } from '@/features/graph/store/graph.ts';
 import { redo, undo, useHistoryStore } from '@/features/graph/store/history.ts';
 import { useUiStore } from '@/features/graph/store/ui.ts';
@@ -109,9 +109,20 @@ export function nodeMenu(x: number, y: number, id: string): MenuState | undefine
       { label: isFrame && !many ? 'Tidy members' : 'Align & arrange', icon: <MousePointerSquareDashed />, children: alignItems(targets) },
     );
   }
+  const frames = selected.filter(n => n.type === 'frame');
   const categories = groupableCategories(store.nodes, new Set(selected.map(n => n.id))).size;
-  if (categories > 0) selection.push({ label: 'Group selected nodes', icon: <Group />, hint: `${MOD}G`, disabled: categories > 1, onSelect: store.group });
+  if (categories > 0) selection.push({ label: frames.length === 1 ? 'Add to group' : 'Group selected nodes', icon: <Group />, hint: `${MOD}G`, disabled: categories > 1, onSelect: store.group });
   if (isFrame || selected.some(n => n.parentId)) selection.push({ label: 'Ungroup', icon: <Ungroup />, hint: `${SHIFT_MOD}G`, onSelect: store.ungroup });
+  const members = selected.filter(n => n.parentId);
+  if (!isFrame && members.length > 0) selection.push({ label: many ? 'Remove selected from group' : 'Remove from group', icon: <FolderMinus />, onSelect: () => members.forEach(n => store.removeFromFrame(n.id)) });
+  const groupTargets = !isFrame && frames.length === 0 ? framesForNode(store.nodes, node) : [];
+  if (groupTargets.length > 0) {
+    selection.push({
+      label: node.parentId ? 'Move to group' : 'Add to group',
+      icon: <FolderPlus />,
+      children: groupTargets.map(frame => ({ label: (frame.data as unknown as FrameData).title || 'Group', icon: <FolderTree />, onSelect: () => store.addToFrame(frame.id) })),
+    });
+  }
 
   return {
     x,

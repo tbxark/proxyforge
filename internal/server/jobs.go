@@ -32,6 +32,8 @@ func (s *server) startJob(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Kind    ops.JobKind    `json:"kind"`
 		Options ops.JobOptions `json:"options"`
+		// SudoPassword is used for this job only; it is not part of Options, which the job echoes back in its events.
+		SudoPassword string `json:"sudoPassword"`
 	}
 	if err := json.Unmarshal(body, &req); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -57,7 +59,9 @@ func (s *server) startJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	job, err := s.Jobs.Start(req.Kind, func(ctx context.Context, emit func(ops.JobEvent)) (bool, error) {
-		return ops.RunOperation(ctx, req.Kind, result, req.Options, s.Deps, emit)
+		deps := s.Deps
+		deps.SudoPassword = req.SudoPassword
+		return ops.RunOperation(ctx, req.Kind, result, req.Options, deps, emit)
 	})
 	if err != nil {
 		status := http.StatusInternalServerError

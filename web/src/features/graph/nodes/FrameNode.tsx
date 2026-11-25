@@ -33,7 +33,7 @@ export function FrameNode({ id, data, selected }: NodeProps) {
           spellCheck={false}
           onChange={e => updateData(id, { title: e.target.value })}
         />
-        <span className="shrink-0 text-[11px] text-muted-foreground">{members} nodes</span>
+        <span className="shrink-0 text-[11px] text-muted-foreground" title="Drag cards in to add them; drag a card out to remove it">{members} nodes</span>
         <button type="button" title="Ungroup (nodes are kept)" onClick={() => ungroup(id)} className="nodrag cursor-pointer rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground">
           <Ungroup className="size-4" />
         </button>

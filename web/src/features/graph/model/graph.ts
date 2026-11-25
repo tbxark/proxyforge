@@ -77,6 +77,8 @@ export interface ServerData {
   domain: string;
   /** ssh host alias used by `deploy`. */
   ssh: string;
+  /** Run every remote command through `sudo -n` (the ssh user is not root; passwordless sudo required). */
+  sudo?: boolean;
   /**
    * Wildcard domains only: the host name of every port, with `{port}` and `{protocol}` replaced, in front of the
    * wildcard's base: `{port}` on `*.sg.example.com` gives `8400.sg.example.com`.
