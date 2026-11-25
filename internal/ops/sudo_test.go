@@ -11,12 +11,12 @@ import (
 )
 
 // fakeSudo writes a `sudo` for PATH. With password == "" it is passwordless; otherwise `-n` is refused like a real
-// sudo does and `-S` accepts only that password, read as the first line of stdin. Every call's first flag is logged.
+// sudo does and `-S` accepts only that password, read as the first line of stdin. Every call's first flag is logged (printf: dash's echo would swallow `-n`).
 func fakeSudo(t *testing.T, password string) (env []string, log string) {
 	t.Helper()
 	dir := t.TempDir()
 	log = filepath.Join(dir, "sudo.log")
-	body := "#!/bin/sh\necho \"$1\" >> " + log + "\n" +
+	body := "#!/bin/sh\nprintf '%s\\n' \"$1\" >> " + log + "\n" +
 		"if [ \"$1\" = -n ]; then\n  shift\n"
 	if password == "" {
 		body += "  exec \"$@\"\nfi\n"
