@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tbxark/proxy/internal/configs"
-	"github.com/tbxark/proxy/internal/graph"
+	"github.com/tbxark/proxyforge/internal/configs"
+	"github.com/tbxark/proxyforge/internal/graph"
 )
 
 func TestHomeIsUnderDotConfigUnlessOverridden(t *testing.T) {

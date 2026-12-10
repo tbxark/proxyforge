@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tbxark/proxy/internal/issue"
+	"github.com/tbxark/proxyforge/internal/issue"
 )
 
 const testRules = `# > China

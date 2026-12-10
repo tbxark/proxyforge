@@ -6,7 +6,7 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/tbxark/proxy/internal/graph"
+	"github.com/tbxark/proxyforge/internal/graph"
 )
 
 // askSudoPassword asks for the sudo password when a selected server runs its commands with sudo. The answer stays in

@@ -8,8 +8,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/tbxark/proxy/internal/configs"
-	"github.com/tbxark/proxy/internal/graph"
+	"github.com/tbxark/proxyforge/internal/configs"
+	"github.com/tbxark/proxyforge/internal/graph"
 )
 
 // Home is the directory holding everything proxygen saves: ~/.config/proxygen, or $PROXYGEN_HOME when set.

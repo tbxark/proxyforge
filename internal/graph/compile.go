@@ -8,9 +8,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/tbxark/proxy/internal/deploy"
-	"github.com/tbxark/proxy/internal/issue"
-	"github.com/tbxark/proxy/internal/jsonobj"
+	"github.com/tbxark/proxyforge/internal/deploy"
+	"github.com/tbxark/proxyforge/internal/issue"
+	"github.com/tbxark/proxyforge/internal/jsonobj"
 )
 
 // Deployment is everything needed to put one server's config in place.

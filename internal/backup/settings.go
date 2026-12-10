@@ -7,7 +7,7 @@ import (
 	"io/fs"
 	"os"
 
-	"github.com/tbxark/proxy/internal/atomicfile"
+	"github.com/tbxark/proxyforge/internal/atomicfile"
 )
 
 // Settings is backup.json. Nothing in it is secret: a public key and two paths.

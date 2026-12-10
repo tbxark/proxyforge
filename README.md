@@ -1,4 +1,4 @@
-# Proxy Graph
+# ProxyForge
 
 Describe your proxies as a graph: proxy nodes, servers, and subscriptions connected by edges. One graph produces the **sing-box server configs** and the **client subscriptions** (sing-box, Clash, Surge), and also handles deployment over ssh, the firewall (ufw), and connection tests.
 
@@ -13,7 +13,7 @@ Describe your proxies as a graph: proxy nodes, servers, and subscriptions connec
 Install with Go 1.27 or newer. The Go binary directory (normally `~/go/bin`) must be on your `PATH`. The prebuilt web UI is included in the Go module, so Node.js and pnpm are not needed:
 
 ```sh
-go install github.com/tbxark/proxy/cmd/proxygen@latest
+go install github.com/tbxark/proxyforge/cmd/proxygen@latest
 proxygen
 ```
 
@@ -63,4 +63,4 @@ Run `proxygen doctor` to check the local graph, embedded UI, and SSH availabilit
 
 ## License
 
-[MIT](LICENSE)
+**ProxyForge** is released under the MIT license. [See LICENSE](LICENSE) for details.

@@ -10,8 +10,8 @@ import (
 	"text/template"
 	"unicode"
 
-	"github.com/tbxark/proxy/internal/issue"
-	"github.com/tbxark/proxy/internal/jsonobj"
+	"github.com/tbxark/proxyforge/internal/issue"
+	"github.com/tbxark/proxyforge/internal/jsonobj"
 )
 
 // Fetched is what came back for a link: its body, or why there is none.

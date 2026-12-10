@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/tbxark/proxy/internal/atomicfile"
-	"github.com/tbxark/proxy/internal/graph"
+	"github.com/tbxark/proxyforge/internal/atomicfile"
+	"github.com/tbxark/proxyforge/internal/graph"
 )
 
 // Written is one file put on disk by WriteOutputs.

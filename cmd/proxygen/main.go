@@ -14,8 +14,8 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/tbxark/proxy/internal/ops"
-	"github.com/tbxark/proxy/internal/store"
+	"github.com/tbxark/proxyforge/internal/ops"
+	"github.com/tbxark/proxyforge/internal/store"
 )
 
 const usage = `Usage: proxygen [command] [options]

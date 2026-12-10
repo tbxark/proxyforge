@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tbxark/proxy/internal/configs"
-	"github.com/tbxark/proxy/internal/graph"
-	"github.com/tbxark/proxy/internal/store"
+	"github.com/tbxark/proxyforge/internal/configs"
+	"github.com/tbxark/proxyforge/internal/graph"
+	"github.com/tbxark/proxyforge/internal/store"
 )
 
 func home(t *testing.T) string {

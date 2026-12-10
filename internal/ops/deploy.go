@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/tbxark/proxy/internal/deploy"
+	"github.com/tbxark/proxyforge/internal/deploy"
 )
 
 type StepStatus string

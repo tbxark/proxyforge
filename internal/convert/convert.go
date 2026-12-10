@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/tbxark/proxy/internal/jsonobj"
+	"github.com/tbxark/proxyforge/internal/jsonobj"
 	subconvert "github.com/tbxark/sub-store-convert/v2/packages/embed"
 )
 

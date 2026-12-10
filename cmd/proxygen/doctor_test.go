@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/tbxark/proxy/internal/graph"
-	"github.com/tbxark/proxy/internal/ops"
-	"github.com/tbxark/proxy/internal/store"
+	"github.com/tbxark/proxyforge/internal/graph"
+	"github.com/tbxark/proxyforge/internal/ops"
+	"github.com/tbxark/proxyforge/internal/store"
 )
 
 func TestDoctorGraphStates(t *testing.T) {

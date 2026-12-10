@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tbxark/proxy/internal/jsonobj"
+	"github.com/tbxark/proxyforge/internal/jsonobj"
 )
 
 func TestSurgeAndMihomoConvertClashStyleProxies(t *testing.T) {

@@ -13,7 +13,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tbxark/proxy/internal/jsonobj"
+	"github.com/tbxark/proxyforge/internal/jsonobj"
 )
 
 // A template is a config with holes (slots), each with a default; a canvas of nodes says what goes into the holes:

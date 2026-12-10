@@ -26,8 +26,8 @@ import (
 	M "github.com/sagernet/sing/common/metadata"
 	"github.com/sagernet/sing/service"
 
-	"github.com/tbxark/proxy/internal/graph"
-	"github.com/tbxark/proxy/internal/jsonobj"
+	"github.com/tbxark/proxyforge/internal/graph"
+	"github.com/tbxark/proxyforge/internal/jsonobj"
 )
 
 // DefaultURL answers 204 quickly from anywhere.

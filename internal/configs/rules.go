@@ -7,7 +7,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/tbxark/proxy/internal/jsonobj"
+	"github.com/tbxark/proxyforge/internal/jsonobj"
 )
 
 // The rules are written once, as a Surge rule list; Clash and sing-box get them as remote rule sets, which their

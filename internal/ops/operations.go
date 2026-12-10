@@ -7,9 +7,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tbxark/proxy/internal/deploy"
-	"github.com/tbxark/proxy/internal/graph"
-	"github.com/tbxark/proxy/internal/probe"
+	"github.com/tbxark/proxyforge/internal/deploy"
+	"github.com/tbxark/proxyforge/internal/graph"
+	"github.com/tbxark/proxyforge/internal/probe"
 )
 
 // The deploy / rollback / firewall workflows, shared by the CLI and the web server. They never print: they emit

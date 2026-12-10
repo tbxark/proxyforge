@@ -36,7 +36,7 @@ export function AppHeader({ status, actions, tabs, active, onSelect, menu }: Pro
     <header className="relative z-20 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b bg-background/80 px-3 py-2 backdrop-blur-xl sm:px-4">
       <div className="flex min-w-0 items-center gap-2">
         <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary"><Workflow className="size-4" /></div>
-        <h1 className="sr-only text-sm font-semibold sm:not-sr-only">Proxy Graph</h1>
+        <h1 className="sr-only text-sm font-semibold sm:not-sr-only">ProxyForge</h1>
       </div>
       {menu}
       <AppNav />

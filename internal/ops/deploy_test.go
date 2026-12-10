@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tbxark/proxy/internal/deploy"
+	"github.com/tbxark/proxyforge/internal/deploy"
 )
 
 func newDeployFixture(t *testing.T) (*fakeHost, deploy.DeployTarget, DeployOptions, *[]string) {

@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tbxark/proxy/internal/bundle"
-	"github.com/tbxark/proxy/internal/graph"
-	"github.com/tbxark/proxy/internal/ops"
-	"github.com/tbxark/proxy/internal/store"
+	"github.com/tbxark/proxyforge/internal/bundle"
+	"github.com/tbxark/proxyforge/internal/graph"
+	"github.com/tbxark/proxyforge/internal/ops"
+	"github.com/tbxark/proxyforge/internal/store"
 )
 
 // opened is a file of the bundle, decrypted with the token of its folder.

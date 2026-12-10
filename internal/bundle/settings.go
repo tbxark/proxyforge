@@ -10,7 +10,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/tbxark/proxy/internal/atomicfile"
+	"github.com/tbxark/proxyforge/internal/atomicfile"
 )
 
 // DefaultRemotePath is where the bundle server reads the encrypted text (see the systemd unit in deploy/bundle).

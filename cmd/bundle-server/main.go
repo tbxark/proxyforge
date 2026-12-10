@@ -15,8 +15,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/tbxark/proxy/internal/bundle"
-	"github.com/tbxark/proxy/internal/store"
+	"github.com/tbxark/proxyforge/internal/bundle"
+	"github.com/tbxark/proxyforge/internal/store"
 )
 
 func main() {

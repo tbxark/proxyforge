@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tbxark/proxy/internal/ops"
+	"github.com/tbxark/proxyforge/internal/ops"
 )
 
 func configsState(dir, link string) map[string]any {

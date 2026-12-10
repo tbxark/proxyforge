@@ -30,8 +30,8 @@ import (
 	"github.com/sagernet/sing-box/protocol/vless"
 	"github.com/sagernet/sing-box/protocol/vmess"
 
-	"github.com/tbxark/proxy/internal/graph"
-	"github.com/tbxark/proxy/internal/jsonobj"
+	"github.com/tbxark/proxyforge/internal/graph"
+	"github.com/tbxark/proxyforge/internal/jsonobj"
 )
 
 func node(name, protocol, host string, port int) graph.ClientNode {

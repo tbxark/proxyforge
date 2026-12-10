@@ -13,10 +13,10 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/tbxark/proxy/internal/bundle"
-	"github.com/tbxark/proxy/internal/graph"
-	"github.com/tbxark/proxy/internal/ops"
-	"github.com/tbxark/proxy/internal/store"
+	"github.com/tbxark/proxyforge/internal/bundle"
+	"github.com/tbxark/proxyforge/internal/graph"
+	"github.com/tbxark/proxyforge/internal/ops"
+	"github.com/tbxark/proxyforge/internal/store"
 )
 
 const bundleUsage = `Usage: proxygen bundle <command> [options]

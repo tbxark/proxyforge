@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/tbxark/proxy/internal/convert"
-	"github.com/tbxark/proxy/internal/jsonobj"
+	"github.com/tbxark/proxyforge/internal/convert"
+	"github.com/tbxark/proxyforge/internal/jsonobj"
 )
 
 // ClientNode is one entry of a client subscription: a proxy deployed on a server, for one port.

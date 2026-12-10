@@ -1,7 +1,7 @@
 package graph
 
 import (
-	"github.com/tbxark/proxy/internal/jsonobj"
+	"github.com/tbxark/proxyforge/internal/jsonobj"
 )
 
 // fixtureGraphs are the graphs behind testdata/*.input.json; `go test -update` rewrites the fixtures from them.

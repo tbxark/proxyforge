@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/tbxark/proxy/internal/atomicfile"
+	"github.com/tbxark/proxyforge/internal/atomicfile"
 )
 
 // Source is the encrypted bundle text, read from a file. Watch keeps it in step with the file, so the server serves a

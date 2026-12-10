@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/tbxark/proxy/internal/configs"
-	"github.com/tbxark/proxy/internal/issue"
-	"github.com/tbxark/proxy/internal/ops"
-	"github.com/tbxark/proxy/internal/store"
+	"github.com/tbxark/proxyforge/internal/configs"
+	"github.com/tbxark/proxyforge/internal/issue"
+	"github.com/tbxark/proxyforge/internal/ops"
+	"github.com/tbxark/proxyforge/internal/store"
 )
 
 func (s *server) getConfigs(w http.ResponseWriter, r *http.Request) {

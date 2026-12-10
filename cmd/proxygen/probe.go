@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/tbxark/proxy/internal/graph"
-	"github.com/tbxark/proxy/internal/probe"
+	"github.com/tbxark/proxyforge/internal/graph"
+	"github.com/tbxark/proxyforge/internal/probe"
 )
 
 func probeCommand(ctx context.Context, result *graph.CompileResult, servers []string, o *options) error {

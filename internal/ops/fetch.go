@@ -17,8 +17,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tbxark/proxy/internal/atomicfile"
-	"github.com/tbxark/proxy/internal/configs"
+	"github.com/tbxark/proxyforge/internal/atomicfile"
+	"github.com/tbxark/proxyforge/internal/configs"
 )
 
 // FetchMode says where a link's content comes from.

@@ -3,7 +3,7 @@ package ops
 import (
 	"context"
 
-	"github.com/tbxark/proxy/internal/deploy"
+	"github.com/tbxark/proxyforge/internal/deploy"
 )
 
 // PushFile puts content at remotePath on the host, replacing the file in one rename.

@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/tbxark/proxy/internal/graph"
-	"github.com/tbxark/proxy/internal/store"
+	"github.com/tbxark/proxyforge/internal/graph"
+	"github.com/tbxark/proxyforge/internal/store"
 )
 
 // build compiles the graph file; it refuses to continue when the graph has errors. Warnings are printed.

@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tbxark/proxy/internal/jsonobj"
+	"github.com/tbxark/proxyforge/internal/jsonobj"
 )
 
 // Entry is one file inside an unpacked bundle. When Protected is true, Content is encrypted with a SPECIFIC_TOKEN

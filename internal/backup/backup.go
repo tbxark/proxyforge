@@ -22,10 +22,10 @@ import (
 	"filippo.io/age/armor"
 	"golang.org/x/crypto/ssh"
 
-	"github.com/tbxark/proxy/internal/atomicfile"
-	"github.com/tbxark/proxy/internal/bundle"
-	"github.com/tbxark/proxy/internal/configs"
-	"github.com/tbxark/proxy/internal/graph"
+	"github.com/tbxark/proxyforge/internal/atomicfile"
+	"github.com/tbxark/proxyforge/internal/bundle"
+	"github.com/tbxark/proxyforge/internal/configs"
+	"github.com/tbxark/proxyforge/internal/graph"
 )
 
 // Files are what is kept: everything that cannot be generated again. bundle.txt and out/ are left out.

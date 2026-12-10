@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tbxark/proxy/internal/jsonobj"
+	"github.com/tbxark/proxyforge/internal/jsonobj"
 )
 
 // Kind is the type of a node.

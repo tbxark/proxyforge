@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tbxark/proxy/internal/graph"
-	"github.com/tbxark/proxy/internal/ops"
-	"github.com/tbxark/proxy/internal/probe"
-	"github.com/tbxark/proxy/internal/store"
+	"github.com/tbxark/proxyforge/internal/graph"
+	"github.com/tbxark/proxyforge/internal/ops"
+	"github.com/tbxark/proxyforge/internal/probe"
+	"github.com/tbxark/proxyforge/internal/store"
 )
 
 type fixture struct {

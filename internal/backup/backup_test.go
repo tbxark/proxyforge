@@ -12,8 +12,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/tbxark/proxy/internal/configs"
-	"github.com/tbxark/proxy/internal/graph"
+	"github.com/tbxark/proxyforge/internal/configs"
+	"github.com/tbxark/proxyforge/internal/graph"
 )
 
 // sshKey writes a new ed25519 key pair the way ssh-keygen does (the private key protected by passphrase when it is

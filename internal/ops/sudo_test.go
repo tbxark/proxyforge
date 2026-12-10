@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tbxark/proxy/internal/graph"
+	"github.com/tbxark/proxyforge/internal/graph"
 )
 
 // fakeSudo writes a `sudo` for PATH. With password == "" it is passwordless; otherwise `-n` is refused like a real

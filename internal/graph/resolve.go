@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tbxark/proxy/internal/issue"
+	"github.com/tbxark/proxyforge/internal/issue"
 )
 
 // Egress is where a proxy's traffic leaves: "direct", or through a "warp" or "relay" node.

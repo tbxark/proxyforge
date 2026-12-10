@@ -8,9 +8,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/tbxark/proxy/internal/graph"
-	"github.com/tbxark/proxy/internal/ops"
-	"github.com/tbxark/proxy/internal/probe"
+	"github.com/tbxark/proxyforge/internal/graph"
+	"github.com/tbxark/proxyforge/internal/ops"
+	"github.com/tbxark/proxyforge/internal/probe"
 )
 
 var stepLabel = map[string]string{

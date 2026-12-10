@@ -3,7 +3,7 @@ package deploy
 import (
 	"fmt"
 
-	"github.com/tbxark/proxy/internal/jsonobj"
+	"github.com/tbxark/proxyforge/internal/jsonobj"
 )
 
 // PreflightScript: the container must exist and the target directory must be writable before anything is uploaded.

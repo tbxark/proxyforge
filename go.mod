@@ -1,4 +1,4 @@
-module github.com/tbxark/proxy
+module github.com/tbxark/proxyforge
 
 go 1.27
 

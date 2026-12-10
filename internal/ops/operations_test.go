@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tbxark/proxy/internal/graph"
-	"github.com/tbxark/proxy/internal/probe"
+	"github.com/tbxark/proxyforge/internal/graph"
+	"github.com/tbxark/proxyforge/internal/probe"
 )
 
 func buildResult(t *testing.T, h *fakeHost, password string) *graph.CompileResult {

@@ -12,8 +12,8 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/tbxark/proxy/internal/server"
-	"github.com/tbxark/proxy/internal/webui"
+	"github.com/tbxark/proxyforge/internal/server"
+	"github.com/tbxark/proxyforge/internal/webui"
 )
 
 func serve(ctx context.Context, graphPath string, o *options) error {

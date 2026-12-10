@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-`proxygen`: a Go CLI + local HTTP backend (module `github.com/tbxark/proxy`) with a Vite/React canvas UI in `web/`. A proxy graph (proxy nodes, servers, exits, subscriptions) produces sing-box server configs and client subscriptions (sing-box, Clash, Surge), and handles ssh deployment, ufw, connection probes, encrypted bundles and backups. `README.md` is a short overview; the detailed user-facing spec (node types, wiring colors, deploy flow, file formats) lives in `docs/`. Read the relevant page before changing behavior.
+`proxygen`: a Go CLI + local HTTP backend (module `github.com/tbxark/proxyforge`) with a Vite/React canvas UI in `web/`. A proxy graph (proxy nodes, servers, exits, subscriptions) produces sing-box server configs and client subscriptions (sing-box, Clash, Surge), and handles ssh deployment, ufw, connection probes, encrypted bundles and backups. `README.md` is a short overview; the detailed user-facing spec (node types, wiring colors, deploy flow, file formats) lives in `docs/`. Read the relevant page before changing behavior.
 
 User data lives in `~/.config/proxygen/` (override `PROXYGEN_HOME`): `graph.json`, `configs.json`, `key.json`, `bundle.json`, `bundle.txt`, `backup.json`, `out/`, `cache/`. `graph.json` holds plaintext passwords; never commit it (`data/`, `*.graph.json`, `out/` are gitignored).
 

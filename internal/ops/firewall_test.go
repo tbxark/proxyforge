@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tbxark/proxy/internal/deploy"
+	"github.com/tbxark/proxyforge/internal/deploy"
 )
 
 var wanted = []string{"8300/tcp", "8300/udp", "8400/tcp", "8600/udp"}

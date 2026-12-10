@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tbxark/proxy/internal/jsonobj"
+	"github.com/tbxark/proxyforge/internal/jsonobj"
 )
 
 // inboundDefaults match protocol requirements.

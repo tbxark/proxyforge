@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tbxark/proxy/internal/deploy"
+	"github.com/tbxark/proxyforge/internal/deploy"
 )
 
 // A stand-in for the ssh binary: checks it is called the way the tool promises (batch mode, "--" before the host) and

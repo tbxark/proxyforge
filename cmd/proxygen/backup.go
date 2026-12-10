@@ -13,8 +13,8 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/tbxark/proxy/internal/backup"
-	"github.com/tbxark/proxy/internal/store"
+	"github.com/tbxark/proxyforge/internal/backup"
+	"github.com/tbxark/proxyforge/internal/store"
 )
 
 const backupUsage = `Usage: proxygen backup [command] [options]
