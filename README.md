@@ -5,7 +5,7 @@ Describe your proxies as a graph: proxy nodes, servers, and subscriptions connec
 - **Go backend, web UI only renders.** The `proxygen` binary reads and writes local files, validates the graph, generates configs, deploys over ssh, runs probes, and serves an HTTP API. `web/` (Vite + React) draws the canvas and panels.
 - **One binary.** The built web UI is embedded with `go:embed`, so `proxygen` is the whole tool.
 - **CLI and web share one code path**, so deploying from the web does exactly what `proxygen deploy` does.
-- **All data lives in `~/.config/proxygen/`** (override with `PROXYGEN_HOME`). `graph.json` is the single source of truth; edit it by hand or on the web canvas.
+- **All data lives in `~/.config/proxygen/`** (override with `PROXYGEN_HOME`). Edit the graph by hand or on the web canvas. All five local configurations support [JSON and YAML](docs/reference.md#configuration-files).
 - **Protocols:** trojan, hysteria2, anytls, snell, vless, vmess, shadowsocks, and tuic (sing-box >= 1.14), plus local SOCKS and mixed inbounds, WARP exit, and exit groups.
 
 ## Quick start
@@ -59,7 +59,7 @@ Run `proxygen doctor` to check the local graph, embedded UI, and SSH availabilit
 
 ## Security
 
-`graph.json` and generated files contain plaintext passwords (mode 600); never commit them. The backend binds only to `127.0.0.1` and rejects unknown Hosts and cross-origin requests. See [docs/security.md](docs/security.md).
+The graph and generated files contain plaintext passwords (mode 600); never commit them. The backend binds only to `127.0.0.1` and rejects unknown Hosts and cross-origin requests. See [docs/security.md](docs/security.md).
 
 ## License
 

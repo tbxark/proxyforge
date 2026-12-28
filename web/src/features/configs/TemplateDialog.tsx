@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/shared/
 import { CommitInput } from '@/shared/ui/fields.tsx';
 import { Input, Textarea } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
+import { Switch } from '@/shared/ui/switch';
 import { Select } from '@/shared/ui/select';
 import { SLOT_KINDS, TEMPLATE_FORMATS, slotNameError, templateNameError } from '@/features/configs/model.ts';
 import type { ConfigsRender, Slot, SlotKind, Template, TemplateFormat } from '@/features/configs/model.ts';
@@ -104,8 +105,8 @@ function Editor({ template }: { template: Template }) {
         <Label>Body</Label>
         <Textarea className="min-h-0 flex-1 resize-none whitespace-pre" spellCheck={false} wrap="off" value={template.body} onChange={e => updateTemplate(template.name, { body: e.target.value })} />
         <p className="text-[11px] leading-relaxed text-muted-foreground">
-          Go text/template; get a slot with <code>{'{{ .Slots.name }}'}</code>. Text slots are strings; rules slots have <code>.Clash</code>, <code>.Surge</code>, <code>.SingboxRules</code>, <code>.SingboxRuleSet</code>;
-          link slots have <code>.URL</code>; sing-box and Surge links are fetched, plus <code>.Names</code> (node names). sing-box has <code>.Outbounds</code>; Surge has <code>.Lines</code> and <code>.Text</code> (<code>[Proxy]</code> lines). Functions: <code>json</code> <code>indent n</code> <code>list</code> <code>concat</code> <code>join</code>.
+          Go text/template; get a slot with <code>{'{{ .Slots.name }}'}</code>. Text slots are strings; rules slots have <code>.Clash</code>, <code>.Surge</code>, <code>.DomainSets "Proxy"</code> (URLs by policy), <code>.SingboxRules</code>, <code>.SingboxRuleSet</code>;
+          link slots have <code>.URL</code>; fetched sing-box and Surge links also have <code>.Names</code> (node names). sing-box has <code>.Outbounds</code>; Surge has <code>.Lines</code> and <code>.Text</code> (<code>[Proxy]</code> lines). Functions: <code>json</code> <code>indent n</code> <code>list</code> <code>concat</code> <code>join</code>.
         </p>
       </div>
       <div className="flex flex-col gap-2">
@@ -129,10 +130,16 @@ function SlotRow({ template, slot, siblings }: { template: string; slot: Slot; s
     <div className="flex flex-col gap-1.5 rounded-lg border bg-card/50 p-2">
       <div className="flex items-center gap-2">
         <CommitInput className="min-w-0 flex-1 font-mono" value={slot.name} placeholder="slot_name" validate={name => slotNameError(name, siblings, slot.name)} onCommit={name => patch({ name })} />
-        <Select<SlotKind> className="w-28" value={slot.kind} options={SLOT_KINDS} onValueChange={kind => patch({ kind, format: kind === 'link' ? (slot.format ?? 'singbox') : undefined })} />
-        {slot.kind === 'link' && <Select<TemplateFormat> className="w-36" value={slot.format ?? 'singbox'} options={TEMPLATE_FORMATS} onValueChange={format => patch({ format })} />}
+        <Select<SlotKind> className="w-28" value={slot.kind} options={SLOT_KINDS} onValueChange={kind => patch({ kind, format: kind === 'link' ? (slot.format ?? 'singbox') : undefined, urlOnly: undefined })} />
+        {slot.kind === 'link' && <Select<TemplateFormat> className="w-36" value={slot.format ?? 'singbox'} options={TEMPLATE_FORMATS} onValueChange={format => patch({ format, urlOnly: undefined })} />}
         <Button variant="ghost" size="icon-xs" title="Delete slot" onClick={() => removeSlot(template, slot.name)}><Trash2 /></Button>
       </div>
+      {slot.kind === 'link' && slot.format === 'surge' && (
+        <label className="flex cursor-pointer items-center justify-between gap-2 text-xs">
+          <span>URL only · Surge downloads the subscription via <code>policy-path</code></span>
+          <Switch checked={slot.urlOnly ?? false} onCheckedChange={checked => patch({ urlOnly: checked || undefined })} />
+        </label>
+      )}
       {slot.kind === 'link'
         ? <Input value={slot.default} placeholder="Default link https://… (optional)" onChange={e => patch({ default: e.target.value })} />
         : <Textarea rows={slot.kind === 'rules' ? 3 : 2} spellCheck={false} wrap="off" className="whitespace-pre" value={slot.default} placeholder={slot.kind === 'rules' ? 'Default rules (Surge format, optional)' : 'Default text (optional)'} onChange={e => patch({ default: e.target.value })} />}

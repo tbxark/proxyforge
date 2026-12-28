@@ -10,7 +10,7 @@ import { ConfirmDialog } from '@/shared/ui/confirm-dialog.tsx';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu';
 import type { Graph, NodeKind } from '@/features/graph/model/index.ts';
 import { importGraph as parseImported } from '@/features/graph/api.ts';
-import { downloadBlob, pickTextFile } from '@/shared/lib/files.ts';
+import { exportDocument, pickDocument } from '@/shared/lib/files.ts';
 import { MOD, SHIFT_KEY, SHIFT_MOD } from '@/shared/lib/shortcuts.ts';
 import { toGraph, useGraphStore } from '@/features/graph/store/graph.ts';
 import { redo, undo, useHistoryStore } from '@/features/graph/store/history.ts';
@@ -72,15 +72,15 @@ export function TopBar({ deployRunning, backend, sync, onReplace, onClear }: Pro
     addNode(kind, position);
   };
 
-  const exportGraph = () => {
+  const exportGraph = (format: 'json' | 'yaml') => {
     const { nodes, edges } = useGraphStore.getState();
-    downloadBlob('proxy-graph.json', `${JSON.stringify(toGraph(nodes, edges), null, 2)}\n`, 'application/json');
+    void exportDocument('proxy-graph', toGraph(nodes, edges), format);
   };
   const importGraph = async () => {
-    const text = await pickTextFile();
-    if (text === null) return;
+    const file = await pickDocument();
+    if (file === null) return;
     try {
-      onReplace(await parseImported(text));
+      onReplace(await parseImported(file));
       toast.success('Imported');
     } catch (error) {
       toast.error(`Import failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -162,8 +162,9 @@ export function TopBar({ deployRunning, backend, sync, onReplace, onClear }: Pro
         <Button variant="ghost" size="icon-sm" title="More actions" aria-label="More actions"><Ellipsis /></Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">
-        <DropdownMenuItem onSelect={() => void importGraph()}><Upload />Import JSON</DropdownMenuItem>
-        <DropdownMenuItem onSelect={exportGraph}><Download />Export JSON</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void importGraph()}><Upload />Import JSON or YAML</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => exportGraph('json')}><Download />Export JSON</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => exportGraph('yaml')}><Download />Export YAML</DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuLabel>Canvas shortcuts</DropdownMenuLabel>
         {SHORTCUTS.map(([keys, action]) => (
@@ -194,7 +195,7 @@ export function TopBar({ deployRunning, backend, sync, onReplace, onClear }: Pro
         open={confirmClear}
         onOpenChange={setConfirmClear}
         title="Clear proxy canvas?"
-        description="This removes every node and wire and overwrites graph.json on disk."
+        description="This removes every node and wire and overwrites the graph file on disk."
         confirmLabel="Clear canvas"
         danger
         onConfirm={onClear}

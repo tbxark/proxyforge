@@ -5,6 +5,7 @@ import (
 	"fmt"
 	neturl "net/url"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/tbxark/proxyforge/internal/jsonobj"
@@ -33,6 +34,25 @@ type RulesValue struct {
 	// SingboxRules and SingboxRuleSet are the entries to append to route.rules and route.rule_set.
 	SingboxRules   []any
 	SingboxRuleSet []any
+}
+
+// DomainSets returns unique Surge DOMAIN-SET URLs in rule order, optionally filtered by
+// policy. A [Host] template can reuse the rule list for split DNS.
+func (r *RulesValue) DomainSets(policies ...string) []string {
+	var urls []string
+	seen := make(map[string]bool)
+	for raw := range strings.SplitSeq(r.Surge, "\n") {
+		fields := surgeFields(strings.TrimSpace(raw))
+		if len(fields) < 3 || strings.TrimSpace(fields[0]) != "DOMAIN-SET" {
+			continue
+		}
+		url, policy := strings.TrimSpace(fields[1]), strings.TrimSpace(fields[2])
+		if url != "" && !seen[url] && (len(policies) == 0 || slices.Contains(policies, policy)) {
+			urls = append(urls, url)
+			seen[url] = true
+		}
+	}
+	return urls
 }
 
 // ruleSetLine is one RULE-SET / DOMAIN-SET line of the Surge list.
@@ -94,7 +114,7 @@ func applyRewrites(u *neturl.URL, rules []URLRewrite) (neturl.URL, error) {
 	return rewritten, nil
 }
 
-func newRulesValue(surge string, opts RulesOptions) (*RulesValue, error) {
+func newRulesValue(format, surge string, opts RulesOptions) (*RulesValue, error) {
 	clashRules := opts.ClashRewrites
 	if clashRules == nil {
 		clashRules = defaultClashRewrites
@@ -107,6 +127,10 @@ func newRulesValue(surge string, opts RulesOptions) (*RulesValue, error) {
 	clashCounts, singboxCounts := map[string]int{}, map[string]int{}
 	var providers, items []string
 	for _, line := range parseRuleSetLines(surge) {
+		// These built-ins stay in .Surge. Other clients still require URLs for conversion.
+		if format == FormatSurge && !line.domainSet && (line.url == "LAN" || line.url == "SYSTEM") {
+			continue
+		}
 		parsed, err := neturl.Parse(line.url)
 		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 			return nil, fmt.Errorf("%q is not a URL", line.url)

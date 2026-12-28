@@ -68,7 +68,7 @@ func (s *server) putConfigs(w http.ResponseWriter, r *http.Request) {
 
 // parseConfigs normalises a configs file the user picked (import): defaults filled, unknown fields dropped.
 func (s *server) parseConfigs(w http.ResponseWriter, r *http.Request) {
-	body, ok := readJSON(w, r)
+	body, ok := readDocument(w, r, true)
 	if !ok {
 		return
 	}

@@ -5,8 +5,8 @@ All settings are in `~/.config/proxygen/`:
 
 | File | Contents |
 |---|---|
-| `bundle.json` | `host` (ssh alias of the bundle server), `url` (public address, the start of links), `remotePath` (path on the server, default `/etc/proxygen/bundle.txt`), `afterUpdate` (optional array of shell commands, run in order on this machine after each successful upload). Contains no secrets; can be edited by hand |
-| `key.json` | `AUTH_TOKEN` encrypts the whole text and is the first segment of links. `SPECIFIC_TOKEN` encrypts files per folder prefix (`server/`, `client/`, `proxy/`, `configs/`), passed in links as `?token=`. Tokens must be at least 16 characters long (encryption uses HKDF-SHA256 + AES-256-GCM). If the file doesn't exist, tokens are generated randomly from `out/`'s top-level folders (mode 600). Folders without a `SPECIFIC_TOKEN` are protected only by `AUTH_TOKEN`, and a warning is shown |
+| `bundle.json` / [YAML](reference.md#configuration-files) | `host` (ssh alias of the bundle server), `url` (public address, the start of links), `remotePath` (path on the server, default `/etc/proxygen/bundle.txt`), `afterUpdate` (optional array of shell commands, run in order on this machine after each successful upload). Contains no secrets; can be edited by hand |
+| `key.json` / [YAML](reference.md#configuration-files) | `AUTH_TOKEN` encrypts the whole text and is the first segment of links. `SPECIFIC_TOKEN` encrypts files per folder prefix (`server/`, `client/`, `proxy/`, `configs/`), passed in links as `?token=`. Tokens must be at least 16 characters long (encryption uses HKDF-SHA256 + AES-256-GCM). If the file doesn't exist, tokens are generated randomly from `out/`'s top-level folders (mode 600). Folders without a `SPECIFIC_TOKEN` are protected only by `AUTH_TOKEN`, and a warning is shown |
 | `bundle.txt` | Encrypted text, rewritten on each pack |
 | `out/` | The folder being packed: `server/`, `client/`, and `proxy/` from `generate`, plus `configs/` (full client configs from `configs`) |
 

@@ -10,3 +10,18 @@ A subscription only contains nodes. A **full client config** (proxy groups, DNS,
 - **Configs canvas** (Configs page): add Subscription link, Rules, and Text nodes (name them and fill in content), then add a Config node. Pick a template and an output file name. Each template slot is an input port; connect nodes to them. Connections must match types (text to text slots, rules to rule slots, sing-box links to sing-box slots). **Unconnected slots use the template default.** One Clash template is enough for mac, win, and tproxy: the header is a text slot, and each config connects its own text node. Supports undo/redo (`Cmd/Ctrl+Z`, `Shift+Cmd/Ctrl+Z`), 20px grid snap, node duplication, and right-click context menus.
 - Subscription content is cached in `~/.config/proxygen/cache/`. Web previews use the cache; "Refresh subscription" re-fetches. The CLI re-fetches by default; `--offline` uses only the cache.
 - CLI: `proxygen configs [--only NAME,...] [--out DIR] [--offline] [--stdout]`. The default output is `~/.config/proxygen/out/configs`, changeable in the "Output" tab. If any config fails to render, **no files are written**.
+
+## Surge for Mac
+
+To keep subscriptions in the profile, add a Surge link slot in the template editor and enable **URL only** (`"urlOnly": true`). Use `policy-path={{ .Slots.sub.URL }}` in a proxy group. Surge downloads the subscription on its own schedule. This slot needs no subscription cache, even for a first offline render. The same link can feed a second slot with **URL only** disabled to embed nodes using `{{ .Slots.sub.Text }}`. Prefix and emoji settings apply only to embedded nodes.
+
+A rules slot preserves Surge's built-in LAN and SYSTEM sets in `{{ .Slots.rules.Surge }}`. In `[Host]`, use `{{ range .Slots.rules.DomainSets "Proxy" "Special" }}` to iterate over unique DOMAIN-SET URLs for those policies in rule order. Omit the policy names to include all domain sets.
+
+Try the [sample canvas](../examples/surge-mac.json) from the repository root. It uses placeholder subscription and domain-set URLs. Replace both before loading the profile in Surge.
+
+```sh
+proxygen configs --configs examples/surge-mac.json --only surge-mac --offline --out ./out
+surge-cli --check ./out/surge/Main.conf
+```
+
+For a canvas saved in `~/.config/proxygen/configs.json`, run `proxygen configs --only surge-mac --offline`. This writes the generated file locally. It does not activate a profile or update iCloud.

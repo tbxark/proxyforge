@@ -63,7 +63,7 @@ type ConfigPlan struct {
 	jobs []*job
 }
 
-// slotLink is the link a sing-box link slot reads: the wired node's, or the slot's default address.
+// slotLink is the link a subscription slot reads: the wired node's, or the slot's default address.
 func (j *job) slotLink(s Slot) (url string, link *LinkData) {
 	if n := j.wired[s.Name]; n != nil {
 		l := n.Data.(*LinkData)
@@ -204,13 +204,17 @@ func PlanTemplate(set *ConfigSet, name string) *ConfigPlan {
 	return plan
 }
 
+func (s Slot) needsFetch() bool {
+	return s.Kind == SlotLink && s.Format != FormatClash && !s.URLOnly
+}
+
 func (p *ConfigPlan) collectURLs() {
 	for _, j := range p.jobs {
 		if j.tpl == nil || len(j.problems) > 0 {
 			continue
 		}
 		for _, s := range j.tpl.Slots {
-			if s.Kind != SlotLink || s.Format == FormatClash { // a Clash client fetches its own subscription
+			if !s.needsFetch() {
 				continue
 			}
 			if url, _ := j.slotLink(s); url != "" && !slices.Contains(p.URLs, url) {
@@ -247,7 +251,7 @@ func (p *ConfigPlan) Render(fetched map[string]Fetched) *ConfigsResult {
 // LinkValue is what a link slot holds. Templates reach it as .Slots.<name>.
 type LinkValue struct {
 	URL string
-	// Names are the names of the nodes behind a sing-box or Surge link (rewritten as the link says); empty for a Clash link.
+	// Names are the names of the nodes behind a sing-box or Surge link (rewritten as the link says); empty for URL-only links.
 	Names []string
 	// Outbounds are the outbound objects of a sing-box link.
 	Outbounds []any
@@ -282,7 +286,7 @@ func (j *job) slotValue(s Slot, fetched map[string]Fetched) (any, error) {
 				opts.SingboxRewrites = rd.SingboxRewrites
 			}
 		}
-		rules, err := newRulesValue(text, opts)
+		rules, err := newRulesValue(j.tpl.Format, text, opts)
 		if err != nil {
 			return nil, fmt.Errorf("slot %q: %w", s.Name, err)
 		}
@@ -290,7 +294,7 @@ func (j *job) slotValue(s Slot, fetched map[string]Fetched) (any, error) {
 	}
 	url, link := j.slotLink(s)
 	value := &LinkValue{URL: url, Names: []string{}, Outbounds: []any{}, Lines: []string{}}
-	if s.Format == FormatClash || url == "" {
+	if !s.needsFetch() || url == "" {
 		return value, nil
 	}
 	f, ok := fetched[url]

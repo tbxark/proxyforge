@@ -1,3 +1,4 @@
+import { importDocument } from '@/shared/lib/files.ts';
 import type { Graph } from '@/features/graph/model/index.ts';
 import type { CompileResult } from '@/features/graph/model/index.ts';
 import { loadDocument, post, readJson, saveDocument } from '@/shared/api/client.ts';
@@ -31,7 +32,7 @@ export function watchFile(onRevision: (revision: string) => void): () => void {
 export const compileGraph = (graph: Graph) => post<CompileResult>('/api/compile', graph);
 
 /** Normalises a graph file the user picked: defaults filled, unknown fields dropped, or an error saying what is wrong. */
-export const importGraph = (text: string) => post<Graph>('/api/parse', text);
+export const importGraph = (file: File) => importDocument<Graph>('/api/parse', file);
 
 export interface WriteOutcome { written: Array<{ nodeId: string; path: string }> }
 

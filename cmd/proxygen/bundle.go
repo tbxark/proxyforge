@@ -26,12 +26,14 @@ Commands:
   pack      Encrypt the output folder into bundle.txt and print the link of every file
   push      Upload bundle.txt to the bundle server
   links     Print the link of every file in the output folder
-  init      Write bundle.json (where the bundle is published)
+  init      Write bundle settings (where the bundle is published)
 
 Everything is kept in ~/.config/proxygen/ (or $PROXYGEN_HOME): bundle.json (host, url, remotePath), key.json (the
 tokens; created from the output folder when missing), bundle.txt (the encrypted text) and out/ (what is packed).
 
-Options (the default is bundle.json, then the file named above):
+The settings and key files can also use YAML. Lookup order: .json, .yaml, .yml.
+
+Options:
   --host <alias>        ssh alias of the machine that runs bundle-server
   --url <address>       public address of bundle-server, the start of every link
   --remote-path <file>  the text file bundle-server reloads (default ` + bundle.DefaultRemotePath + `)
@@ -40,7 +42,7 @@ Options (the default is bundle.json, then the file named above):
   --key <file>          pack, links: the tokens (default ~/.config/proxygen/key.json)
 publish:  --graph <file>  --configs <file>  --offline (use subscription links as last fetched)  --yes
 push:     --yes
-init:     --force (replace an existing bundle.json)`
+init:     --force (replace existing bundle settings)`
 
 // bundleRemote reaches the bundle server; tests replace it with a local shell.
 var bundleRemote = ops.SSH
@@ -218,7 +220,7 @@ func printLinks(base string, key bundle.Key, files []string) error {
 
 func requireHost(settings bundle.Settings) error {
 	if settings.Host == "" {
-		return errors.New("no bundle server: set \"host\" in bundle.json or pass --host (\"proxygen bundle init --host <ssh alias> --url <address>\")")
+		return errors.New("no bundle server: set \"host\" in the bundle settings or pass --host (\"proxygen bundle init --host <ssh alias> --url <address>\")")
 	}
 	return nil
 }
@@ -263,7 +265,7 @@ func pushText(ctx context.Context, text string, settings bundle.Settings, yes bo
 	return runAfterUpdate(ctx, settings.AfterUpdate)
 }
 
-// runAfterUpdate runs the afterUpdate commands of bundle.json with sh, in order, once the upload has succeeded. A failure
+// runAfterUpdate runs the afterUpdate commands from the bundle settings with sh, in order, once the upload has succeeded. A failure
 // stops the list and is reported as an error, but the bundle is already on the server by then.
 func runAfterUpdate(ctx context.Context, commands []string) error {
 	for _, command := range commands {

@@ -10,12 +10,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/tbxark/proxyforge/internal/configfile"
 )
 
 // MinTokenLength requires high-entropy bundle tokens (at least 16 chars) because keys are derived with fast HKDF-SHA256.
 const MinTokenLength = 16
 
-// Key is key.json: AUTH_TOKEN encrypts the whole bundle (and is the first URL
+// Key holds bundle tokens. AUTH_TOKEN encrypts the whole bundle (and is the first URL
 // segment), and each SPECIFIC_TOKEN, keyed by a folder prefix such as "server/", encrypts the files under that folder.
 type Key struct {
 	AuthToken     string            `json:"AUTH_TOKEN"`
@@ -53,7 +55,7 @@ func ParseKey(data []byte) (Key, error) {
 // LoadOrCreateKey reads the key file. When it does not exist, a new one is written next to it: a random AUTH_TOKEN and a
 // random SPECIFIC_TOKEN for every top-level folder of dir. created reports which of the two happened.
 func LoadOrCreateKey(path, dir string) (key Key, created bool, err error) {
-	data, err := os.ReadFile(path)
+	data, err := configfile.Read(path)
 	if err == nil {
 		if key, err = ParseKey(data); err != nil {
 			return Key{}, false, fmt.Errorf("%s: %w", path, err)
@@ -131,12 +133,11 @@ func writeKey(path string, key Key) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(key, "", "  ")
+	data, err := configfile.Marshal(path, key)
 	if err != nil {
 		return err
 	}
-	data = append(data, '\n')
-	// The whole file is written beside the destination and linked into place. A short write never leaves a key.json that later loads refuse to replace.
+	// The whole file is written beside the destination and linked into place. A short write never leaves a key file that later loads refuse to replace.
 	temp, err := os.CreateTemp(filepath.Dir(path), ".key-*.tmp")
 	if err != nil {
 		return err

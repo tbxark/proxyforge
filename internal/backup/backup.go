@@ -24,12 +24,13 @@ import (
 
 	"github.com/tbxark/proxyforge/internal/atomicfile"
 	"github.com/tbxark/proxyforge/internal/bundle"
+	"github.com/tbxark/proxyforge/internal/configfile"
 	"github.com/tbxark/proxyforge/internal/configs"
 	"github.com/tbxark/proxyforge/internal/graph"
 )
 
-// Files are what is kept: everything that cannot be generated again. bundle.txt and out/ are left out.
-var Files = []string{"graph.json", "configs.json", "key.json", "bundle.json"}
+// Keep the active configuration of each kind, excluding local backup settings and generated files.
+var bases = []string{"graph", "configs", "key", "bundle"}
 
 // archive is what is encrypted: the files by name, and when they were taken.
 type archive struct {
@@ -38,11 +39,13 @@ type archive struct {
 	Files     map[string]string `json:"files"`
 }
 
-// Collect reads the files of home that exist. It returns them in the order of Files, with the names of the missing ones.
+// Collect stores the original names and bytes, including YAML comments.
 func Collect(home string) (files map[string][]byte, missing []string, err error) {
 	files = map[string][]byte{}
-	for _, name := range Files {
-		data, err := os.ReadFile(filepath.Join(home, name))
+	for _, base := range bases {
+		path := configfile.Path(home, base)
+		name := filepath.Base(path)
+		data, err := os.ReadFile(path)
 		if errors.Is(err, os.ErrNotExist) {
 			missing = append(missing, name)
 			continue
@@ -53,7 +56,7 @@ func Collect(home string) (files map[string][]byte, missing []string, err error)
 		files[name] = data
 	}
 	if len(files) == 0 {
-		return nil, missing, fmt.Errorf("none of %s exists in %s; nothing to back up", strings.Join(Files, ", "), home)
+		return nil, missing, fmt.Errorf("none of %s exists in %s; nothing to back up", strings.Join(missing, ", "), home)
 	}
 	return files, missing, nil
 }
@@ -109,7 +112,7 @@ func Open(sealed []byte, identities ...age.Identity) (map[string][]byte, error) 
 	files := map[string][]byte{}
 	for name, content := range a.Files {
 		if !isKept(name) {
-			return nil, fmt.Errorf("the backup holds %q, which is not one of %s", name, strings.Join(Files, ", "))
+			return nil, fmt.Errorf("unexpected file %q in the backup", name)
 		}
 		files[name] = []byte(content)
 	}
@@ -117,7 +120,12 @@ func Open(sealed []byte, identities ...age.Identity) (map[string][]byte, error) 
 }
 
 func isKept(name string) bool {
-	return slices.Contains(Files, name)
+	for _, base := range bases {
+		if slices.Contains(configfile.Names(base), name) {
+			return true
+		}
+	}
+	return false
 }
 
 // ParseRecipient reads an SSH public key: the line itself (`ssh-ed25519 AAAA…`) or the path of a .pub file.
@@ -188,7 +196,7 @@ func ExpandHome(path string) string { return expandHome(path) }
 func Target(out string, now time.Time) (string, error) {
 	out = expandHome(out)
 	if out == "" {
-		return "", errors.New("no place to write the backup: set \"out\" in backup.json or pass --out")
+		return "", errors.New("no place to write the backup: set \"out\" in the backup settings or pass --out")
 	}
 	if info, err := os.Stat(out); (err == nil && info.IsDir()) || strings.HasSuffix(out, "/") {
 		return filepath.Join(out, "proxygen-"+now.Format("20060102-150405")+".age"), nil
@@ -211,20 +219,36 @@ type Change struct {
 // compares each with the file in home. It fails when any file is not valid.
 func Plan(home string, files map[string][]byte) ([]Change, error) {
 	var changes []Change
-	for _, name := range Files {
-		content, ok := files[name]
-		if !ok {
+	for _, base := range bases {
+		var name string
+		for _, candidate := range configfile.Names(base) {
+			if _, ok := files[candidate]; ok {
+				if name != "" {
+					return nil, fmt.Errorf("backup contains both %s and %s", name, candidate)
+				}
+				name = candidate
+			}
+		}
+		if name == "" {
 			continue
 		}
+		content := files[name]
 		if err := validate(name, content); err != nil {
 			return nil, fmt.Errorf("the backup of %s is not usable: %w", name, err)
 		}
 		change := Change{Name: name, Content: content, Status: "new"}
-		if current, err := os.ReadFile(filepath.Join(home, name)); err == nil {
+		// A second extension could shadow the restored file or silently change the active key.
+		path := configfile.Path(home, base)
+		if current, err := os.ReadFile(path); err == nil {
+			if filepath.Base(path) != name {
+				return nil, fmt.Errorf("cannot restore %s alongside %s: move the existing file first", name, path)
+			}
 			change.Status = "differs"
 			if bytes.Equal(current, content) {
 				change.Status = "same"
 			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, err
 		}
 		changes = append(changes, change)
 	}
@@ -235,15 +259,18 @@ func Plan(home string, files map[string][]byte) ([]Change, error) {
 }
 
 func validate(name string, data []byte) error {
-	var err error
-	switch name {
-	case "graph.json":
+	data, err := configfile.JSON(name, data)
+	if err != nil {
+		return err
+	}
+	switch strings.TrimSuffix(name, filepath.Ext(name)) {
+	case "graph":
 		_, err = graph.ParseGraph(data)
-	case "configs.json":
+	case "configs":
 		_, err = configs.ParseConfigs(data)
-	case "key.json":
+	case "key":
 		_, err = bundle.ParseKey(data)
-	case "bundle.json":
+	case "bundle":
 		_, err = bundle.ParseSettings(data)
 	}
 	return err

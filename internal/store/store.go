@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/tbxark/proxyforge/internal/atomicfile"
+	"github.com/tbxark/proxyforge/internal/configfile"
 	"github.com/tbxark/proxyforge/internal/configs"
 	"github.com/tbxark/proxyforge/internal/graph"
 )
@@ -25,7 +27,7 @@ func Home() (string, error) {
 }
 
 // GraphPath is the graph file inside home.
-func GraphPath(home string) string { return filepath.Join(home, "graph.json") }
+func GraphPath(home string) string { return configfile.Path(home, "graph") }
 
 // OutDir is where `generate` writes by default.
 func OutDir(home string) string { return filepath.Join(home, "out") }
@@ -44,7 +46,7 @@ func Exists(path string) bool { return Revision(path) != "missing" }
 
 // Read loads and normalises the graph file.
 func Read(path string) (*graph.Graph, error) {
-	data, err := os.ReadFile(path)
+	data, err := configfile.Read(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("graph file not found: %s (start the web UI with \"proxygen serve\" and draw one)", path)
 	}
@@ -67,26 +69,26 @@ func ReadOrEmpty(path string) (*graph.Graph, error) {
 }
 
 // Write replaces the file atomically. It holds passwords, so the directory and the file are owner-only.
-func Write(path string, g *graph.Graph) error { return writeFile(path, graph.FormatGraph(g)) }
+func Write(path string, g *graph.Graph) error { return writeModel(path, graph.FormatGraph(g)) }
 
 // KeyPath is the file with the bundle tokens (AUTH_TOKEN and the SPECIFIC_TOKEN of each folder) inside home.
-func KeyPath(home string) string { return filepath.Join(home, "key.json") }
+func KeyPath(home string) string { return configfile.Path(home, "key") }
 
 // BundleTextPath is the encrypted bundle that bundle-server serves, inside home.
 func BundleTextPath(home string) string { return filepath.Join(home, "bundle.txt") }
 
-// BundleSettingsPath is bundle.json (where the bundle is published) inside home.
-func BundleSettingsPath(home string) string { return filepath.Join(home, "bundle.json") }
+// BundleSettingsPath is the bundle settings file (where the bundle is published) inside home.
+func BundleSettingsPath(home string) string { return configfile.Path(home, "bundle") }
 
-// BackupSettingsPath is backup.json (where backups go, and which SSH key they use) inside home.
-func BackupSettingsPath(home string) string { return filepath.Join(home, "backup.json") }
+// BackupSettingsPath is the backup settings file (where backups go, and which SSH key they use) inside home.
+func BackupSettingsPath(home string) string { return configfile.Path(home, "backup") }
 
 // ConfigsPath is the configs file (templates and the canvas that fills them) inside home.
-func ConfigsPath(home string) string { return filepath.Join(home, "configs.json") }
+func ConfigsPath(home string) string { return configfile.Path(home, "configs") }
 
 // ReadConfigs loads the configs file; a missing file is an empty canvas.
 func ReadConfigs(path string) (*configs.ConfigSet, error) {
-	data, err := os.ReadFile(path)
+	data, err := configfile.Read(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return configs.EmptyConfigs(), nil
 	}
@@ -102,7 +104,15 @@ func ReadConfigs(path string) (*configs.ConfigSet, error) {
 
 // WriteConfigs replaces the configs file atomically. Templates and links can hold addresses and secrets: owner-only.
 func WriteConfigs(path string, set *configs.ConfigSet) error {
-	return writeFile(path, configs.FormatConfigs(set))
+	return writeModel(path, configs.FormatConfigs(set))
+}
+
+func writeModel(path, text string) error {
+	data, err := configfile.Format(path, []byte(text))
+	if err != nil {
+		return err
+	}
+	return atomicfile.Write(path, data, 0o600)
 }
 
 // ConfigsDir is the directory the configs are written to: the set's own `dir`, or `out/configs` in home.

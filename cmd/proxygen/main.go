@@ -23,9 +23,9 @@ const usage = `Usage: proxygen [command] [options]
 Commands:
   serve      Serve the web UI (default)
   generate   Write every generated file to --out
-  backup     Keep graph.json, configs.json, key.json and bundle.json in one file encrypted to your SSH public key (see "proxygen backup help")
+  backup     Encrypt the graph, configs, key and bundle settings to your SSH public key (see "proxygen backup help")
   bundle     Publish the encrypted bundle: pack out/ into bundle.txt and update the bundle server (see "proxygen bundle help")
-  configs    Render the client configs (templates and the canvas that fills them, in configs.json)
+  configs    Render the client configs (templates and the canvas that fills them)
   deploy     Open ports in ufw, upload, check, apply and restart, prune ports, then probe the nodes
   firewall   Only sync ufw with the ports the graph needs
   test       Probe nodes through the embedded sing-box (no deployment)
@@ -35,6 +35,8 @@ Commands:
   doctor     Check local configuration and deployment prerequisites
 
 Everything is saved in ~/.config/proxygen/ (set PROXYGEN_HOME to use another directory).
+
+Each configuration can be JSON or YAML. Lookup order: .json, .yaml, .yml. New files default to JSON.
 
 Common options:
   --graph <file>    Graph file (default ~/.config/proxygen/graph.json)

@@ -23,7 +23,7 @@ import { parseImportedConfigs } from '@/features/configs/api.ts';
 import { redoConfigs, undoConfigs, useConfigsHistoryStore } from '@/features/configs/history.ts';
 import { configsEdgeMenu, configsNodeMenu, configsPaneMenu } from '@/features/configs/menus.tsx';
 import { toFile, useConfigsStore } from '@/features/configs/store.ts';
-import { downloadBlob, pickTextFile } from '@/shared/lib/files.ts';
+import { exportDocument, pickDocument } from '@/shared/lib/files.ts';
 import { motionMs } from '@/shared/lib/motion';
 import { MOD, SHIFT_KEY, SHIFT_MOD } from '@/shared/lib/shortcuts.ts';
 
@@ -220,14 +220,14 @@ const SHORTCUTS: Array<[keys: string, action: string]> = [
 function PageMenu() {
   const { load, importSet, clear } = useConfigsStore(useShallow(s => ({ load: s.load, importSet: s.importSet, clear: s.clear })));
   const [confirmClear, setConfirmClear] = useState(false);
-  const exportConfigs = () => {
-    downloadBlob('configs.json', `${JSON.stringify(toFile(useConfigsStore.getState()), null, 2)}\n`, 'application/json');
+  const exportConfigs = (format: 'json' | 'yaml') => {
+    void exportDocument('configs', toFile(useConfigsStore.getState()), format);
   };
   const importConfigs = async () => {
-    const text = await pickTextFile();
-    if (text === null) return;
+    const file = await pickDocument();
+    if (file === null) return;
     try {
-      importSet(await parseImportedConfigs(text));
+      importSet(await parseImportedConfigs(file));
       toast.success('Imported configs');
     } catch (e) {
       toast.error(`Import failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -240,8 +240,9 @@ function PageMenu() {
           <Button variant="ghost" size="icon-sm" title="More actions" aria-label="More actions"><Ellipsis /></Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-64">
-          <DropdownMenuItem onSelect={() => void importConfigs()}><Upload />Import JSON</DropdownMenuItem>
-          <DropdownMenuItem onSelect={exportConfigs}><Download />Export JSON</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void importConfigs()}><Upload />Import JSON or YAML</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => exportConfigs('json')}><Download />Export JSON</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => exportConfigs('yaml')}><Download />Export YAML</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => void load()}><RotateCcw />Reload from disk</DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuLabel>Canvas shortcuts</DropdownMenuLabel>
@@ -261,7 +262,7 @@ function PageMenu() {
         open={confirmClear}
         onOpenChange={setConfirmClear}
         title="Clear configs canvas?"
-        description="This removes every node and template and overwrites configs.json on disk."
+        description="This removes every node and template and overwrites the configs file on disk."
         confirmLabel="Clear canvas"
         danger
         onConfirm={clear}

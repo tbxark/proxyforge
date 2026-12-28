@@ -202,7 +202,7 @@ export function ConfigNode({ id, data, selected }: NodeProps<CanvasNode>) {
             <div key={slot.name} className="relative flex h-6 items-center gap-2 px-3">
               <Handle type="target" position={Position.Left} id={slot.name} className={cn('!size-3.5 !rounded-full !border-2 !shadow-md transition-transform duration-150 ease-out', KIND_COLOR[slot.kind].handle)} />
               <span className="min-w-0 flex-1 truncate font-mono text-[11px]">{slot.name}</span>
-              <span className="text-[11px] text-muted-foreground">{KIND_COLOR[slot.kind].label}{slot.kind === 'link' ? ` · ${slot.format}` : ''}</span>
+              <span className="text-[11px] text-muted-foreground">{KIND_COLOR[slot.kind].label}{slot.kind === 'link' ? ` · ${slot.format}${slot.urlOnly ? ' URL' : ''}` : ''}</span>
               <span className={cn('rounded px-1 text-[11px]', wired.has(slot.name) ? 'bg-emerald-500/15 text-emerald-300' : 'bg-muted/50 text-muted-foreground/70')}>{wired.has(slot.name) ? 'Connected' : 'Default'}</span>
             </div>
           ))}

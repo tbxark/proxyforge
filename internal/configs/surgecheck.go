@@ -15,6 +15,30 @@ func surgeBuiltin(name string) bool {
 // surgeRuleFlags trail a rule line after its policy.
 var surgeRuleFlags = []string{"no-resolve", "extended-matching", "force-remote-dns", "pre-matching", "dns-failed"}
 
+// surgeFields keeps quoted option values together (include-other-group="A, B").
+// A comment after whitespace ends the line, but URL fragments and regexes are data.
+func surgeFields(line string) []string {
+	var fields []string
+	start := 0
+	quoted := false
+	for i := 0; i < len(line); i++ {
+		switch {
+		case line[i] == '\\' && quoted:
+			i++
+		case line[i] == '"':
+			quoted = !quoted
+		case quoted:
+			continue
+		case line[i] == ',':
+			fields = append(fields, line[start:i])
+			start = i + 1
+		case i > 0 && (line[i-1] == ' ' || line[i-1] == '\t') && (line[i] == '#' || strings.HasPrefix(line[i:], "//")):
+			return append(fields, line[start:i])
+		}
+	}
+	return append(fields, line[start:])
+}
+
 // checkSurge reports what Surge itself would refuse in a rendered profile: a policy name defined twice (two nodes
 // with one name, a group named like a node), a policy group listing something that does not exist, and a rule that
 // sends traffic to a policy that does not exist. Anything it cannot tell is left alone: Surge has many more options
@@ -47,7 +71,7 @@ func checkSurge(text string) error {
 			}
 			defined[name] = section + ", " + where
 			if section == "Proxy Group" {
-				fields := strings.Split(value, ",")
+				fields := surgeFields(value)
 				members, sources := 0, false
 				for _, f := range fields[1:] { // fields[0] is the group type
 					f = strings.TrimSpace(f)
@@ -65,7 +89,7 @@ func checkSurge(text string) error {
 				}
 			}
 		case "Rule":
-			fields := strings.Split(line, ",")
+			fields := surgeFields(line)
 			for len(fields) > 2 {
 				last := strings.TrimSpace(fields[len(fields)-1])
 				if slices.Contains(surgeRuleFlags, last) || strings.Contains(last, "=") {

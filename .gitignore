@@ -9,8 +9,16 @@ bin/
 # Graph files hold passwords; the real one lives in ~/.config/proxygen/.
 data/
 *.graph.json
+*.graph.yaml
+*.graph.yml
 out/
 graph.json
+graph.yaml
+graph.yml
+/key.yaml
+/key.yml
+/configs.yaml
+/configs.yml
 
 # Local AI / agent tooling
 /.agents/

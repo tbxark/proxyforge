@@ -277,3 +277,61 @@ func TestParseRecipientHandlesCommentsBlankLinesAndSSHPrefixedFilenames(t *testi
 		t.Fatal("expected error for pub file without keys")
 	}
 }
+
+func TestYAMLBackup(t *testing.T) {
+	files := map[string][]byte{
+		"graph.yml":    []byte("# keep this comment\nversion: 2\nnodes: []\nedges: []\n"),
+		"configs.json": validFiles()["configs.json"],
+		"bundle.yaml":  []byte("host: example\nremotePath: /etc/bundle.txt\n"),
+		"key.yml":      []byte("AUTH_TOKEN: '0123456789012345'\n"),
+	}
+	home := writeHome(t, files)
+	if err := WriteSettings(filepath.Join(home, "backup.yaml"), Settings{Out: "~/backups"}); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := ReadSettings(filepath.Join(home, "backup.yaml"))
+	if err != nil || settings.Out != "~/backups" {
+		t.Fatal(settings, err)
+	}
+	collected, missing, err := Collect(home)
+	if err != nil || len(missing) != 0 || len(collected) != len(files) {
+		t.Fatal(Names(collected), missing, err)
+	}
+	private, _, line := sshKey(t, t.TempDir(), "test", "")
+	r, _ := ParseRecipient(line)
+	id, _ := LoadIdentity(private, nil)
+	sealed, err := Seal(collected, time.Now(), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Open(sealed, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest := t.TempDir()
+	changes, err := Plan(dest, got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Apply(dest, changes); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range files {
+		data, err := os.ReadFile(filepath.Join(dest, name))
+		if err != nil || string(data) != string(want) {
+			t.Errorf("failed to restore %s: %v", name, err)
+		}
+	}
+	if _, err := Plan(dest, validFiles()); err == nil {
+		t.Error("should not create a second key or graph in another format")
+	}
+	got["key.yaml"] = got["key.yml"]
+	if _, err := Plan(t.TempDir(), got); err == nil {
+		t.Error("accepted ambiguous backup")
+	}
+	delete(got, "key.yaml")
+	got["key.yml"] = []byte("AUTH_TOKEN: short")
+	if _, err := Plan(t.TempDir(), got); err == nil {
+		t.Error("accepted invalid YAML key")
+	}
+}

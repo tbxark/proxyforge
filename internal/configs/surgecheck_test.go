@@ -42,3 +42,12 @@ FINAL,Proxy
 		})
 	}
 }
+
+func TestSurgeQuotedOptionsAndComments(t *testing.T) {
+	if err := checkSurge("[Proxy Group]\nA = select, DIRECT\nB = select, A\nC = smart, include-other-group=\"A, B\", policy-regex-filter=\"a,b\" # note, ignored\n[Rule]\nFINAL,C // comment, ignored"); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkSurge("[Proxy Group]\nA = select, include-other-group=\"X, Y\", Missing # note"); err == nil || !strings.Contains(err.Error(), "Missing") {
+		t.Fatalf("missed explicit unknown member: %v", err)
+	}
+}

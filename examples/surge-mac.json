@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "name": "surge-mac",
+      "format": "surge",
+      "body": "[General]\n{{ .Slots.header }}\n\n[Proxy Group]\nNodes = select, policy-path={{ .Slots.sub.URL }}, update-interval=86400\nProxy = select, Nodes, DIRECT\n\n[Rule]\nAND,((PROTOCOL,DOH),(IP-CIDR,1.1.1.1/32,no-resolve)),Proxy\n{{ .Slots.rules.Surge }}\n\n[Host]\n{{ range .Slots.rules.DomainSets \"Proxy\" }}DOMAIN-SET:{{ . }} = server:https://1.1.1.1/dns-query\n{{ end }}",
+      "slots": [
+        {
+          "name": "header",
+          "kind": "text",
+          "default": "dns-server = system\nencrypted-dns-follow-outbound-mode = true"
+        },
+        {
+          "name": "sub",
+          "kind": "link",
+          "format": "surge",
+          "urlOnly": true,
+          "default": "https://example.com/subscribe.conf"
+        },
+        {
+          "name": "rules",
+          "kind": "rules",
+          "default": "DOMAIN-SUFFIX,local,DIRECT\n# Keep DNS resolution enabled so names pointing to private IPs match LAN.\n# Surge does not revisit LAN after a later rule resolves the name.\nRULE-SET,LAN,DIRECT\nRULE-SET,SYSTEM,DIRECT\nDOMAIN-SET,https://example.com/proxy.list,Proxy\nFINAL,DIRECT"
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "subscription",
+      "type": "link",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "name": "subscription",
+        "url": "https://example.com/nodes.conf",
+        "format": "surge"
+      }
+    },
+    {
+      "id": "config-surge-mac",
+      "type": "config",
+      "position": {
+        "x": 480,
+        "y": 0
+      },
+      "data": {
+        "name": "surge-mac",
+        "template": "surge-mac",
+        "out": "surge/Main.conf"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-sub",
+      "source": "subscription",
+      "sourceHandle": "out",
+      "target": "config-surge-mac",
+      "targetHandle": "sub"
+    }
+  ]
+}

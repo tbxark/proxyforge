@@ -19,22 +19,22 @@ import (
 
 const backupUsage = `Usage: proxygen backup [command] [options]
 
-Keeps graph.json, configs.json, key.json and bundle.json in one file that is encrypted to an SSH public key (age):
+Keeps the graph, configs, key and bundle settings in one file encrypted to an SSH public key (age):
 making a backup needs no secret, the file can be put anywhere, and only the private key opens it.
 
 Commands:
   (none)    Write an encrypted backup
   restore   Open a backup with the private key and put its files back
-  init      Write backup.json (the public key, the private key file and where backups go)
+  init      Write backup settings (the public key, the private key file and where backups go)
 
-Options (the default is backup.json in ~/.config/proxygen):
+Options (defaults from backup.json, backup.yaml or backup.yml in ~/.config/proxygen):
   --recipient <key>    SSH public key to encrypt to: the "ssh-ed25519 AAAA…" line, or the path of a .pub file
   --out <path>         a file (replaced each time), or a directory / path ending in "/" (a new file each time)
   --identity <file>    restore: the SSH private key (asks for its passphrase when it has one)
   --from <file>        restore: the backup (default: --out, or the newest .age file in it)
   --dry-run            restore: only say what would change
   --yes                restore: do not ask
-  --force              init: replace an existing backup.json`
+  --force              init: replace existing backup settings`
 
 type backupOptions struct {
 	recipient, identity, out, from string
@@ -152,7 +152,7 @@ func backupInit(path string, o *backupOptions) error {
 
 func makeBackup(home string, settings backup.Settings) error {
 	if settings.Recipient == "" {
-		return errors.New("no public key to encrypt to: set \"recipient\" in backup.json or pass --recipient (\"proxygen backup init --recipient ~/.ssh/id_ed25519.pub --out <directory>\")")
+		return errors.New("no public key to encrypt to: set \"recipient\" in the backup settings or pass --recipient (\"proxygen backup init --recipient ~/.ssh/id_ed25519.pub --out <directory>\")")
 	}
 	recipient, err := backup.ParseRecipient(settings.Recipient)
 	if err != nil {
@@ -184,7 +184,7 @@ func makeBackup(home string, settings backup.Settings) error {
 
 func restoreBackup(home string, settings backup.Settings, o *backupOptions) error {
 	if settings.Identity == "" {
-		return errors.New("no private key to open the backup with: set \"identity\" in backup.json or pass --identity (for example ~/.ssh/id_ed25519)")
+		return errors.New("no private key to open the backup with: set \"identity\" in the backup settings or pass --identity (for example ~/.ssh/id_ed25519)")
 	}
 	from, err := backupSource(o.from, settings.Out)
 	if err != nil {

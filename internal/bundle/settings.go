@@ -6,11 +6,10 @@ import (
 	"fmt"
 	"io/fs"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
 
-	"github.com/tbxark/proxyforge/internal/atomicfile"
+	"github.com/tbxark/proxyforge/internal/configfile"
 )
 
 // DefaultRemotePath is where the bundle server reads the encrypted text (see the systemd unit in deploy/bundle).
@@ -18,7 +17,7 @@ const DefaultRemotePath = "/etc/proxygen/bundle.txt"
 
 var sshHostRe = regexp.MustCompile(`^[A-Za-z0-9_][\w.@:-]*$`)
 
-// Settings is bundle.json: where the encrypted bundle is published. Nothing in it is secret (the tokens are in key.json).
+// Settings is the bundle settings file: where the encrypted bundle is published. Nothing in it is secret (the tokens are stored separately).
 type Settings struct {
 	// Host is the ssh alias (from ~/.ssh/config) of the machine that runs bundle-server.
 	Host string `json:"host,omitempty"`
@@ -31,9 +30,9 @@ type Settings struct {
 	AfterUpdate []string `json:"afterUpdate,omitempty"`
 }
 
-// ReadSettings loads bundle.json; a missing file is empty settings.
+// ReadSettings loads the bundle settings file; a missing file is empty settings.
 func ReadSettings(path string) (Settings, error) {
-	data, err := os.ReadFile(path)
+	data, err := configfile.Read(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return Settings{}, nil
 	}
@@ -47,7 +46,7 @@ func ReadSettings(path string) (Settings, error) {
 	return s, nil
 }
 
-// ParseSettings reads the text of bundle.json.
+// ParseSettings reads the text of the bundle settings file.
 func ParseSettings(data []byte) (Settings, error) {
 	var s Settings
 	if err := json.Unmarshal(data, &s); err != nil {
@@ -59,16 +58,12 @@ func ParseSettings(data []byte) (Settings, error) {
 	return s, nil
 }
 
-// WriteSettings replaces bundle.json.
+// WriteSettings replaces the bundle settings file.
 func WriteSettings(path string, s Settings) error {
 	if err := s.Validate(); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return err
-	}
-	return atomicfile.Write(path, append(data, '\n'), 0o600)
+	return configfile.Write(path, s)
 }
 
 // Validate refuses values that cannot be used safely: an ssh alias that could be read as an option, a remote path that

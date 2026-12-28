@@ -627,3 +627,68 @@ func TestSavingWritesAProxysClientFilesWhenItAsksFor(t *testing.T) {
 		t.Errorf("the proxy's Surge file should have been written on save: %v", err)
 	}
 }
+
+func TestCanvasReadsAndSavesYAML(t *testing.T) {
+	dir := t.TempDir()
+	graphPath := filepath.Join(dir, "graph.yaml")
+	configsPath := filepath.Join(dir, "configs.yml")
+	if err := os.WriteFile(configsPath, []byte("# hand edited\nversion: 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := &fixture{t: t, ts: httptest.NewServer(New(Options{StatePath: graphPath}))}
+	defer f.ts.Close()
+	for _, tc := range []struct {
+		endpoint, path string
+		state          any
+	}{
+		{"/api/state", graphPath, graph.Sample()},
+		{"/api/configs", configsPath, configsState("", "https://example.com/link")},
+	} {
+		res, data := f.do("GET", tc.endpoint, nil, nil)
+		body := decode(t, data)
+		if res.StatusCode != 200 || body["path"] != tc.path {
+			t.Fatalf("load %s: %s", tc.endpoint, data)
+		}
+		res, data = f.do("PUT", tc.endpoint, map[string]any{"baseRevision": body["revision"], "state": tc.state}, nil)
+		if res.StatusCode != 200 {
+			t.Fatalf("save %s: %s", tc.endpoint, data)
+		}
+		raw, err := os.ReadFile(tc.path)
+		if err != nil || !bytes.HasPrefix(raw, []byte("version: ")) {
+			t.Fatalf("expected YAML in %s: %v", tc.path, err)
+		}
+		res, data = f.do("GET", tc.endpoint, nil, nil)
+		if res.StatusCode != 200 || len(decode(t, data)["state"].(map[string]any)["nodes"].([]any)) == 0 {
+			t.Fatalf("reload %s: %s", tc.endpoint, data)
+		}
+	}
+}
+
+func TestYAMLImportExport(t *testing.T) {
+	f := newFixture(t)
+	headers := map[string]string{"Content-Type": "application/yaml; charset=utf-8"}
+	for endpoint, state := range map[string]any{
+		"/api/parse":         graph.Sample(),
+		"/api/configs/parse": configsState("", "https://example.com/list"),
+	} {
+		res, body := f.do("POST", "/api/export/yaml", state, nil)
+		if res.StatusCode != 200 {
+			t.Fatalf("export: %s", body)
+		}
+		text := decode(t, body)["text"].(string)
+		if !strings.Contains(text, "version: ") || json.Valid([]byte(text)) {
+			t.Fatal("expected a YAML download")
+		}
+		res, body = f.do("POST", endpoint, text, headers)
+		_, expected := f.do("POST", endpoint, state, nil)
+		if res.StatusCode != 200 || !bytes.Equal(body, expected) {
+			t.Errorf("%s: imported YAML differs from JSON", endpoint)
+		}
+		if res, _ := f.do("POST", endpoint, "version: [", headers); res.StatusCode != 400 {
+			t.Errorf("%s: accepted invalid YAML", endpoint)
+		}
+	}
+	if res, _ := f.do("PUT", "/api/state", "version: 2", headers); res.StatusCode != 415 {
+		t.Error("only imports should accept YAML")
+	}
+}

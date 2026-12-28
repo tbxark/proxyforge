@@ -21,8 +21,10 @@ export const SLOT_KINDS: Array<{ value: SlotKind; label: string }> = [
 export interface Slot {
   name: string;
   kind: SlotKind;
-  /** For a link slot: what the link serves. A sing-box slot gets the fetched outbounds, the others only the address. */
+  /** Subscription format for link slots. */
   format?: TemplateFormat;
+  /** A Surge policy-path only needs the subscription URL. */
+  urlOnly?: boolean;
   default: string;
 }
 

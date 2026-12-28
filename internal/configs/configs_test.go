@@ -501,7 +501,7 @@ func TestPlanOnlyScopesEdgesAndRejectsInvalidWiresOnTarget(t *testing.T) {
 }
 
 func TestRulesValuePreservesQueryTokensSupportsCustomRewritesAndRejectsMalformedURLs(t *testing.T) {
-	rv, err := newRulesValue("DOMAIN-SET,https://rules.example.com/Surge/China/China_Domain.list?token=abc,China\n", RulesOptions{})
+	rv, err := newRulesValue(FormatClash, "DOMAIN-SET,https://rules.example.com/Surge/China/China_Domain.list?token=abc,China\n", RulesOptions{})
 	if err != nil {
 		t.Fatalf("newRulesValue: %v", err)
 	}
@@ -519,7 +519,7 @@ func TestRulesValuePreservesQueryTokensSupportsCustomRewritesAndRejectsMalformed
 	}
 
 	// Custom per-node rewrites (including host change and suffix stripping) and downloadDetour.
-	custom, err := newRulesValue("DOMAIN-SET,https://src.example.com/Surge/China/China_Domain.list?token=abc,China\n", RulesOptions{
+	custom, err := newRulesValue(FormatClash, "DOMAIN-SET,https://src.example.com/Surge/China/China_Domain.list?token=abc,China\n", RulesOptions{
 		DownloadDetour: "Proxy",
 		ClashRewrites:  []URLRewrite{{From: "src.example.com/Surge/", To: "clash.example.com/"}, {From: ".list", To: ".yaml"}},
 		SingboxRewrites: []URLRewrite{
@@ -546,11 +546,84 @@ func TestRulesValuePreservesQueryTokensSupportsCustomRewritesAndRejectsMalformed
 	}
 
 	for _, bad := range []string{"httpfoo", "http://", "ftp://example.com/a.list"} {
-		if _, err := newRulesValue("RULE-SET,"+bad+",Proxy\n", RulesOptions{}); err == nil {
+		if _, err := newRulesValue(FormatClash, "RULE-SET,"+bad+",Proxy\n", RulesOptions{}); err == nil {
 			t.Errorf("malformed URL %q should be rejected", bad)
 		}
 	}
 	if _, err := ParseConfigs([]byte(`{"version":1,"templates":[],"nodes":[{"id":"r","type":"rules","data":{"name":"r","text":"","clashRewrites":[{"from":"","to":"x"}]}}],"edges":[]}`)); err == nil {
 		t.Error("ParseConfigs should reject empty rewrite 'from'")
+	}
+}
+
+func TestSurgePolicyPathOffline(t *testing.T) {
+	const url = "https://example.com/list?key=a#profile"
+	const rules = `IP-CIDR,192.0.2.10/32,DIRECT,no-resolve # node
+RULE-SET,LAN,DIRECT,no-resolve
+RULE-SET,SYSTEM,DIRECT
+DOMAIN-SET,https://example.com/ai.list,Proxy,extended-matching
+FINAL,Proxy`
+	b := newCfg().tpl("mac", FormatSurge, `[Proxy Group]
+Nodes = select, policy-path={{ .Slots.sub.URL }}, update-interval=86400
+Other = select, DIRECT
+Proxy = select, include-other-group="Nodes, Other"
+[Rule]
+{{ .Slots.rules.Surge }}
+[Host]
+{{ range .Slots.rules.DomainSets "Proxy" "Special" }}DOMAIN-SET:{{ . }} = server:https://1.1.1.1/dns-query
+{{ end }}`, Slot{Name: "sub", Kind: SlotLink, Format: FormatSurge, URLOnly: true, Default: url},
+		Slot{Name: "rules", Kind: SlotRules, Default: rules})
+	link := b.node(ConfigLink, &LinkData{Name: "remote", URL: url, Format: FormatSurge})
+	cfg := b.node(ConfigConfig, &ConfigData{Name: "mac", Template: "mac", Out: "surge/main.conf"})
+	b.wire(link, cfg, "sub")
+	for _, plan := range []*ConfigPlan{PlanTemplate(b.set, "mac"), PlanConfigs(b.set, nil)} {
+		got := plan.Render(nil)
+		if len(plan.URLs) != 0 || got.HasErrors() || len(got.Outputs) != 1 {
+			t.Fatalf("urls=%v, issues=%v", plan.URLs, got.Issues)
+		}
+		text := got.Outputs[0].Content
+		if !strings.Contains(text, "policy-path="+url+",") || !strings.Contains(text, rules) || !strings.Contains(text, "DOMAIN-SET:https://example.com/ai.list = server:") {
+			t.Fatalf("output changed: %q", text)
+		}
+	}
+	b.tpl("inline", FormatSurge, "[Proxy]\n{{ .Slots.sub.Text }}\n", Slot{Name: "sub", Kind: SlotLink, Format: FormatSurge})
+	embed := b.node(ConfigConfig, &ConfigData{Name: "embed", Template: "inline", Out: "surge/embedded.conf"})
+	b.wire(link, embed, "sub")
+	plan, rendered := b.render(body(url, "Node = snell, a.example.com, 443, psk=example\n"))
+	if !slices.Equal(plan.URLs, []string{url}) || rendered.HasErrors() || !strings.Contains(rendered.Outputs[1].Content, "Node = snell") {
+		t.Fatalf("expected only the inline slot to fetch: %v, %v", plan.URLs, rendered)
+	}
+}
+
+func TestSurgeURLOnlySlotValidation(t *testing.T) {
+	for _, format := range []string{"clash", "singbox", "surge"} {
+		data := []byte(`{"version":1,"templates":[{"name":"mac","format":"surge","slots":[{"name":"sub","kind":"link","format":"` + format + `","urlOnly":true}]}]}`)
+		set, err := ParseConfigs(data)
+		if format == "surge" {
+			if err != nil || !set.Templates[0].Slots[0].URLOnly {
+				t.Fatalf("parse: %v", err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), "urlOnly") {
+			t.Errorf("accepted urlOnly for %s: %v", format, err)
+		}
+	}
+}
+
+func TestSurgeDomainSets(t *testing.T) {
+	r := &RulesValue{Surge: `RULE-SET,LAN,DIRECT,no-resolve
+RULE-SET,https://example.com/ip.list,Proxy
+DOMAIN-SET,https://example.com/a?key=1,Special # comment
+DOMAIN-SET, https://example.com/b , DIRECT
+DOMAIN-SET,https://example.com/a?key=1,Proxy
+DOMAIN-SET,https://example.com/c,Proxy,extended-matching`}
+	if got := r.DomainSets("Proxy", "Special"); !slices.Equal(got, []string{"https://example.com/a?key=1", "https://example.com/c"}) {
+		t.Errorf("selected sets: %v", got)
+	}
+	if len(r.DomainSets()) != 3 {
+		t.Errorf("all sets: %v", r.DomainSets())
+	}
+	for _, format := range []string{FormatClash, FormatSingbox} {
+		if _, err := newRulesValue(format, r.Surge, RulesOptions{}); err == nil {
+			t.Errorf("expected %s to reject a non-URL rule set", format)
+		}
 	}
 }

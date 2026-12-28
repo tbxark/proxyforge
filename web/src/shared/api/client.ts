@@ -11,9 +11,9 @@ export async function readJson<T>(response: Response): Promise<T | undefined> {
   }
 }
 
-/** POSTs JSON (a string body is sent as it is) and returns the JSON answer; an error answer becomes an Error with the backend's message. */
-export async function post<T>(path: string, body: unknown): Promise<T> {
-  const response = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+/** POSTs a document (a string body is sent as it is) and returns the JSON answer; an error answer becomes an Error with the backend's message. */
+export async function post<T>(path: string, body: unknown, contentType = 'application/json'): Promise<T> {
+  const response = await fetch(path, { method: 'POST', headers: { 'content-type': contentType }, body: typeof body === 'string' ? body : JSON.stringify(body) });
   const data = await readJson<T & { error?: string }>(response);
   if (!response.ok) throw new Error(data?.error ?? `HTTP ${response.status}`);
   if (data === undefined) throw new Error('Invalid JSON response');

@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tbxark/proxyforge/internal/configfile"
 	"github.com/tbxark/proxyforge/internal/graph"
 	"github.com/tbxark/proxyforge/internal/issue"
 	"github.com/tbxark/proxyforge/internal/ops"
@@ -31,7 +32,7 @@ var loopback = regexp.MustCompile(`^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$`)
 type Options struct {
 	// StatePath is the graph file the UI edits and jobs deploy from.
 	StatePath string
-	// ConfigsPath is the configs file (templates and the canvas that fills them); empty means configs.json next to StatePath.
+	// ConfigsPath is the configs file (templates and the canvas that fills them); empty searches next to StatePath.
 	ConfigsPath string
 	// Fetcher gets the subscription links of the configs; nil keeps answers in cache/ next to StatePath.
 	Fetcher *ops.Fetcher
@@ -88,6 +89,7 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /api/events", s.events)
 	mux.HandleFunc("POST /api/compile", s.compile)
 	mux.HandleFunc("POST /api/parse", s.parse)
+	mux.HandleFunc("POST /api/export/yaml", exportYAML)
 	mux.HandleFunc("POST /api/write", s.writeFiles)
 	mux.HandleFunc("POST /api/generate", s.generate)
 	mux.HandleFunc("GET /api/secret", s.secret)
@@ -148,8 +150,14 @@ func rejectInvalid(w http.ResponseWriter, result *graph.CompileResult) {
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	return readDocument(w, r, false)
+}
+
+// Only import endpoints accept YAML. State changes still require JSON.
+func readDocument(w http.ResponseWriter, r *http.Request, allowYAML bool) ([]byte, bool) {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || mediaType != "application/json" {
+	isYAML := allowYAML && mediaType == "application/yaml"
+	if err != nil || (mediaType != "application/json" && !isYAML) {
 		send(w, http.StatusUnsupportedMediaType, map[string]any{"error": "content-type must be application/json"})
 		return nil, false
 	}
@@ -158,7 +166,32 @@ func readJSON(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 		fail(w, http.StatusBadRequest, fmt.Errorf("request body too large or unreadable"))
 		return nil, false
 	}
+	if isYAML {
+		body, err = configfile.DecodeYAML(body)
+		if err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return nil, false
+		}
+	}
 	return body, true
+}
+
+// Convert the current canvas, including edits that have not yet reached disk.
+func exportYAML(w http.ResponseWriter, r *http.Request) {
+	body, ok := readJSON(w, r)
+	if !ok {
+		return
+	}
+	if !json.Valid(body) {
+		fail(w, http.StatusBadRequest, fmt.Errorf("invalid JSON"))
+		return
+	}
+	data, err := configfile.EncodeYAML(body)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	send(w, http.StatusOK, map[string]string{"text": string(data)})
 }
 
 func (s *server) getState(w http.ResponseWriter, r *http.Request) {
@@ -334,7 +367,7 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 	s.watchFile(w, r, s.StatePath)
 }
 
-// configsEvents tells the UI when configs.json changes on disk.
+// configsEvents tells the UI when the configs file changes on disk.
 func (s *server) configsEvents(w http.ResponseWriter, r *http.Request) {
 	s.watchFile(w, r, s.ConfigsPath)
 }
@@ -383,7 +416,7 @@ func (s *server) compile(w http.ResponseWriter, r *http.Request) {
 
 // parse normalises a graph file the user picked (import): defaults filled, unknown fields dropped.
 func (s *server) parse(w http.ResponseWriter, r *http.Request) {
-	body, ok := readJSON(w, r)
+	body, ok := readDocument(w, r, true)
 	if !ok {
 		return
 	}

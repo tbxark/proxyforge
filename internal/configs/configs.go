@@ -47,9 +47,10 @@ var slotName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 type Slot struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"`
-	// Format is, for a link slot, what the link serves (singbox, clash or surge): a sing-box slot gets the
-	// outbounds fetched from the link, the others only its address.
+	// Format identifies the subscription served by a link slot (singbox, clash or surge).
 	Format string `json:"format,omitempty"`
+	// URLOnly lets Surge fetch policy-path subscriptions itself, including on cold offline renders.
+	URLOnly bool `json:"urlOnly,omitempty"`
 	// Default is used while nothing is wired in: the text, the rule list, or the address of the link.
 	Default string `json:"default"`
 }
@@ -281,6 +282,9 @@ func ParseConfigs(data []byte) (*ConfigSet, error) {
 			slots[s.Name] = true
 			if !slices.Contains(slotKinds, s.Kind) {
 				errs = append(errs, fmt.Errorf("template %q: slot %q: kind must be one of %s", t.Name, s.Name, strings.Join(slotKinds, ", ")))
+			}
+			if s.URLOnly && (s.Kind != SlotLink || s.Format != FormatSurge) {
+				errs = append(errs, fmt.Errorf("template %q: slot %q: urlOnly requires a Surge link", t.Name, s.Name))
 			}
 			if s.Kind == SlotLink && !slices.Contains(templateFormats, s.Format) {
 				errs = append(errs, fmt.Errorf("template %q: slot %q: a link slot needs a format (%s)", t.Name, s.Name, strings.Join(templateFormats, ", ")))

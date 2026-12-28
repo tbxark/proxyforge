@@ -1,3 +1,4 @@
+import { importDocument } from '@/shared/lib/files.ts';
 import type { ConfigSet, ConfigsRender } from '@/features/configs/model.ts';
 import { loadDocument, post, saveDocument } from '@/shared/api/client.ts';
 
@@ -23,7 +24,7 @@ export async function saveConfigs(set: ConfigSet, baseRevision: string, allowEmp
 export const compileConfigs = (set: ConfigSet, refresh = false) => post<ConfigsRender>('/api/configs/compile', { state: set, refresh });
 
 /** Normalises a configs file the user picked: defaults filled, unknown fields dropped, or an error saying what is wrong. */
-export const parseImportedConfigs = (text: string) => post<ConfigSet>('/api/configs/parse', text);
+export const parseImportedConfigs = (file: File) => importDocument<ConfigSet>('/api/configs/parse', file);
 
 /** Renders one template with its defaults, before anything is wired. */
 export const previewTemplate = (set: ConfigSet, template: string, refresh = false) => post<ConfigsRender>('/api/configs/preview', { state: set, template, refresh });

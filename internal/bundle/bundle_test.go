@@ -459,3 +459,33 @@ func TestHandlerWithRedirect(t *testing.T) {
 		t.Fatalf("got %d location=%q", rec.Code, rec.Header().Get("Location"))
 	}
 }
+
+func TestYAMLSettingsAndKey(t *testing.T) {
+	dir := writeTree(t, map[string]string{"server/a.txt": "hello"})
+	settings := Settings{Host: "example", RemotePath: "/etc/bundle.txt", AfterUpdate: []string{"echo hello"}}
+	path := filepath.Join(dir, "bundle.yml")
+	if err := WriteSettings(path, settings); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ReadSettings(path); err != nil || !reflect.DeepEqual(got, settings) {
+		t.Fatal(got, err)
+	}
+	if err := os.WriteFile(path, []byte("host: -bad\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadSettings(path); err == nil {
+		t.Fatal("accepted unsafe host")
+	}
+	keyPath := filepath.Join(dir, "key.yaml")
+	key, created, err := LoadOrCreateKey(keyPath, dir)
+	if err != nil || !created || key.SpecificToken["server/"] == "" {
+		t.Fatal("new key", created, err)
+	}
+	if got, created, err := LoadOrCreateKey(keyPath, dir); err != nil || created || !reflect.DeepEqual(got, key) {
+		t.Fatal("existing key", created, err)
+	}
+	info, err := os.Stat(keyPath)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatal("expected private key file", err)
+	}
+}
