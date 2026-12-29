@@ -2,7 +2,7 @@
  * Configs: templates with slots, and a canvas of links, rules and text wired into a config node that writes a file.
  * Nothing here relates to the proxy graph (graph.ts); the Go backend does all the rendering.
  */
-export type TemplateFormat = 'singbox' | 'clash' | 'surge';
+export type TemplateFormat = 'singbox' | 'clash' | 'surge' | 'loon';
 export type SlotKind = 'text' | 'rules' | 'link';
 export type ConfigNodeKind = 'link' | 'rules' | 'text' | 'config';
 
@@ -10,6 +10,7 @@ export const TEMPLATE_FORMATS: Array<{ value: TemplateFormat; label: string }> =
   { value: 'singbox', label: 'sing-box (JSON)' },
   { value: 'clash', label: 'Clash (YAML)' },
   { value: 'surge', label: 'Surge (conf)' },
+  { value: 'loon', label: 'Loon (conf)' },
 ];
 
 export const SLOT_KINDS: Array<{ value: SlotKind; label: string }> = [
@@ -33,6 +34,7 @@ export interface Template {
   format: TemplateFormat;
   body: string;
   slots: Slot[];
+  externalPolicies?: string[];
 }
 
 export interface URLRewrite { from: string; to: string }

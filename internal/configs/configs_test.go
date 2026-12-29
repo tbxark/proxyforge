@@ -627,3 +627,44 @@ DOMAIN-SET,https://example.com/c,Proxy,extended-matching`}
 		}
 	}
 }
+
+func TestLoonRemoteProxyOffline(t *testing.T) {
+	const url = "https://example.com/loon?token=abc"
+	const profile = "[Remote Proxy]\nRemote = {{ .Slots.sub.URL }},enabled=true\n[Proxy Group]\nProxy = select,Remote\n"
+	b := newCfg().tpl("loon", FormatLoon, profile, Slot{Name: "sub", Kind: SlotLink, Format: FormatLoon})
+	link := b.node(ConfigLink, &LinkData{Name: "remote", URL: url, Format: FormatLoon})
+	cfg := b.node(ConfigConfig, &ConfigData{Name: "phone", Template: "loon", Out: "loon/phone.conf"})
+	b.wire(link, cfg, "sub")
+	set, err := ParseConfigs([]byte(FormatConfigs(b.set)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := PlanConfigs(set, nil)
+	got := plan.Render(nil)
+	if len(plan.URLs) != 0 || got.HasErrors() || len(got.Outputs) != 1 || got.Outputs[0].Content != strings.ReplaceAll(profile, "{{ .Slots.sub.URL }}", url) {
+		t.Fatalf("urls=%v, result=%+v", plan.URLs, got)
+	}
+}
+
+func TestSurgeExternalPolicies(t *testing.T) {
+	const profile = "[Proxy Group]\nFinal = select,Remote A,DIRECT\n[Rule]\nFINAL,Remote B\n"
+	b := newCfg().tpl("surge", FormatSurge, profile)
+	b.set.Templates[0].ExternalPolicies = []string{"Remote A", "Remote B"}
+	set, err := ParseConfigs([]byte(FormatConfigs(b.set)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := PlanTemplate(set, "surge").Render(nil)
+	if got.HasErrors() || len(got.Outputs) != 1 || got.Outputs[0].Content != profile {
+		t.Fatalf("expected unchanged profile: %+v", got)
+	}
+	set.Templates[0].ExternalPolicies = []string{"Remote B"}
+	got = PlanTemplate(set, "surge").Render(nil)
+	if !got.HasErrors() || !strings.Contains(got.Outputs[0].Error, "Remote A") {
+		t.Fatalf("missing name should still fail: %+v", got)
+	}
+	set.Templates[0].Format = FormatLoon
+	if _, err := ParseConfigs([]byte(FormatConfigs(set))); err == nil {
+		t.Fatal("accepted externalPolicies on a Loon template")
+	}
+}

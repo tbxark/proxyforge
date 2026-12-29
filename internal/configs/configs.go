@@ -26,9 +26,10 @@ const (
 	FormatSingbox = "singbox"
 	FormatClash   = "clash"
 	FormatSurge   = "surge"
+	FormatLoon    = "loon"
 )
 
-var templateFormats = []string{FormatSingbox, FormatClash, FormatSurge}
+var templateFormats = []string{FormatSingbox, FormatClash, FormatSurge, FormatLoon}
 
 // Slot kinds: what may be wired into a slot.
 const (
@@ -47,7 +48,7 @@ var slotName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 type Slot struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"`
-	// Format identifies the subscription served by a link slot (singbox, clash or surge).
+	// Format identifies the subscription served by a link slot (singbox, clash, surge or loon).
 	Format string `json:"format,omitempty"`
 	// URLOnly lets Surge fetch policy-path subscriptions itself, including on cold offline renders.
 	URLOnly bool `json:"urlOnly,omitempty"`
@@ -61,6 +62,8 @@ type Template struct {
 	// Body is Go text/template source.
 	Body  string `json:"body"`
 	Slots []Slot `json:"slots"`
+	// ExternalPolicies names policies referenced by a Surge profile but supplied outside it.
+	ExternalPolicies []string `json:"externalPolicies,omitempty"`
 }
 
 func (t *Template) slot(name string) (Slot, bool) {
@@ -101,7 +104,7 @@ type LinkData struct {
 	// Name is only a label on the canvas.
 	Name string `json:"name"`
 	URL  string `json:"url"`
-	// Format is what the link serves: singbox (`{"outbounds": [...]}`), clash or surge.
+	// Format is what the link serves: singbox (`{"outbounds": [...]}`), clash, surge or loon.
 	Format string `json:"format"`
 	// Prefix and StripEmoji rewrite the names of the nodes of a sing-box link: spaces and emoji go, then the prefix is put in front.
 	Prefix     string `json:"prefix"`
@@ -267,6 +270,9 @@ func ParseConfigs(data []byte) (*ConfigSet, error) {
 		templates[t.Name] = true
 		if !slices.Contains(templateFormats, t.Format) {
 			errs = append(errs, fmt.Errorf("template %q: format must be one of %s", t.Name, strings.Join(templateFormats, ", ")))
+		}
+		if len(t.ExternalPolicies) > 0 && t.Format != FormatSurge {
+			errs = append(errs, fmt.Errorf("template %q: externalPolicies requires a Surge template", t.Name))
 		}
 		if t.Slots == nil {
 			t.Slots = []Slot{}

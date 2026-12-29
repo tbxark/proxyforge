@@ -89,9 +89,22 @@ function Editor({ template }: { template: Template }) {
     <>
       <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-[1fr_9rem_auto]">
         <div className="flex flex-col gap-1.5"><Label>Name</Label><CommitInput value={template.name} validate={name => templateNameError(name, templates, template.name)} onCommit={name => updateTemplate(template.name, { name })} /></div>
-        <div className="flex flex-col gap-1.5"><Label>Format</Label><Select<TemplateFormat> value={template.format} options={TEMPLATE_FORMATS} onValueChange={format => updateTemplate(template.name, { format })} /></div>
+        <div className="flex flex-col gap-1.5"><Label>Format</Label><Select<TemplateFormat> value={template.format} options={TEMPLATE_FORMATS} onValueChange={format => updateTemplate(template.name, { format, externalPolicies: format === 'surge' ? template.externalPolicies : undefined })} /></div>
         <Button variant="outline" size="icon-sm" title="Delete this template" onClick={() => setConfirmDelete(true)}><Trash2 /></Button>
       </div>
+      {template.format === 'surge' && (
+        <div className="flex flex-col gap-1.5">
+          <Label>External policies (comma-separated)</Label>
+          <CommitInput
+            value={template.externalPolicies?.join(', ') ?? ''}
+            placeholder="Optional names supplied outside this profile"
+            onCommit={value => {
+              const names = value.split(',').map(name => name.trim()).filter(Boolean);
+              updateTemplate(template.name, { externalPolicies: names.length ? names : undefined });
+            }}
+          />
+        </div>
+      )}
       <ConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}

@@ -205,7 +205,7 @@ func PlanTemplate(set *ConfigSet, name string) *ConfigPlan {
 }
 
 func (s Slot) needsFetch() bool {
-	return s.Kind == SlotLink && s.Format != FormatClash && !s.URLOnly
+	return s.Kind == SlotLink && (s.Format == FormatSingbox || s.Format == FormatSurge) && !s.URLOnly
 }
 
 func (p *ConfigPlan) collectURLs() {
@@ -431,7 +431,7 @@ func (j *job) render(fetched map[string]Fetched) (string, error) {
 		pretty.WriteByte('\n')
 		return pretty.String(), nil
 	case FormatSurge:
-		if err := checkSurge(text); err != nil {
+		if err := checkSurge(text, j.tpl.ExternalPolicies...); err != nil {
 			return "", err
 		}
 	}

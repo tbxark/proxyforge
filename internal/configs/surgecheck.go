@@ -43,7 +43,7 @@ func surgeFields(line string) []string {
 // with one name, a group named like a node), a policy group listing something that does not exist, and a rule that
 // sends traffic to a policy that does not exist. Anything it cannot tell is left alone: Surge has many more options
 // than the parts looked at here.
-func checkSurge(text string) error {
+func checkSurge(text string, externalPolicies ...string) error {
 	section := ""
 	defined := map[string]string{}
 	type use struct{ line, what, name string }
@@ -104,7 +104,7 @@ func checkSurge(text string) error {
 		}
 	}
 	for _, u := range uses {
-		if _, ok := defined[u.name]; !ok && !surgeBuiltin(u.name) {
+		if _, ok := defined[u.name]; !ok && !surgeBuiltin(u.name) && !slices.Contains(externalPolicies, u.name) {
 			errs = append(errs, fmt.Errorf("%s: %s uses %q, which is not defined", u.line, u.what, u.name))
 		}
 	}

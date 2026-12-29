@@ -74,7 +74,7 @@ export function LinkNode({ id, data, selected }: NodeProps<CanvasNode>) {
     <Card id={id} selected={selected} icon={<Link2 />} accent="bg-emerald-500/15 text-emerald-300" title={d.name} onTitle={name => update(id, { name })}>
       {field('URL', <Input value={d.url} placeholder="https://…" onChange={e => update(id, { url: e.target.value })} />)}
       {field('Served format', <Select<TemplateFormat> value={d.format} options={TEMPLATE_FORMATS} onValueChange={format => update(id, { format })} />)}
-      {d.format !== 'clash' && (
+      {(d.format === 'singbox' || d.format === 'surge') && (
         <>
           {field('Name prefix', <Input value={d.prefix} placeholder="e.g. WC-" onChange={e => update(id, { prefix: e.target.value })} />)}
           <label className="flex cursor-pointer items-center justify-between gap-2 text-[11px] text-muted-foreground">Strip spaces and emoji from names<Switch checked={d.stripEmoji} onCheckedChange={stripEmoji => update(id, { stripEmoji })} /></label>
